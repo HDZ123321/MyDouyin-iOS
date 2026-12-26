@@ -1,0 +1,1686 @@
+{
+  "activateCompanionRequest": {
+    "peerId": "peer-2"
+  },
+  "activateCompanionResult": {
+    "ok": true,
+    "peerId": "peer-2",
+    "peerName": "MyDouyin NAS",
+    "online": false,
+    "appliedSnapshot": true,
+    "lastSyncAt": "2026-12-02T10:00:00Z"
+  },
+  "addSourceRequest": {
+    "kind": "disk",
+    "name": "家里 NAS",
+    "url": "http://192.168.1.20:5005",
+    "type": "webdav",
+    "username": "admin",
+    "password": "secret",
+    "token": ""
+  },
+  "aiSearchRequest": {
+    "prompt": "想看硬科幻"
+  },
+  "aiSearchResponse": {
+    "answer": "推荐《三体》",
+    "items": [
+      {
+        "source": "bili",
+        "id": "BV1xx411c7mD",
+        "title": "标题",
+        "subtitle": "副标题或更新时间",
+        "author": "UP主/导演",
+        "authorId": "12345",
+        "cover": "https://example.com/cover.jpg",
+        "coverFormat": "auto",
+        "aspect": "16:9",
+        "badge": "4K · 12集全",
+        "score": "9.2",
+        "durationSec": 620,
+        "progressSec": 145,
+        "episode": 2,
+        "totalEpisodes": 12,
+        "ref": 0,
+        "isLive": false,
+        "isVertical": false,
+        "watchedAt": "2026-12-03T18:00:00Z",
+        "extra": {}
+      }
+    ]
+  },
+  "authAccounts": {
+    "accounts": [
+      {
+        "id": "dev-a",
+        "name": "Alice",
+        "handle": "@alice",
+        "avatar": "http://127.0.0.1:43210/api/v1/image?url=a",
+        "active": true
+      },
+      {
+        "id": "dev-b",
+        "name": "Bob",
+        "active": false
+      }
+    ]
+  },
+  "authStatus": {
+    "modes": {
+      "bili": {
+        "signedIn": true,
+        "account": "user1",
+        "canQr": true,
+        "canImport": false
+      },
+      "live": {
+        "signedIn": false,
+        "account": "",
+        "canQr": false,
+        "canImport": true
+      },
+      "youtube": {
+        "signedIn": true,
+        "account": "Alice",
+        "canQr": true,
+        "canImport": false,
+        "multiAccount": true
+      }
+    }
+  },
+  "backupImportResult": {
+    "added": 1,
+    "updated": 2,
+    "skipped": 3
+  },
+  "bridgeReply": {
+    "id": "req-1",
+    "result": {
+      "value": "2",
+      "cookies": []
+    },
+    "error": ""
+  },
+  "bridgeRequest": {
+    "id": "req-1",
+    "method": "webview.eval",
+    "params": {
+      "blank": true,
+      "js": "1+1",
+      "timeoutMs": 15000,
+      "url": "https://www.youtube.com/robots.txt"
+    }
+  },
+  "channelsResponse": {
+    "all": [
+      {
+        "id": "discover",
+        "title": "发现",
+        "kind": "shelves"
+      },
+      {
+        "id": "picks",
+        "title": "精选",
+        "kind": "grid"
+      },
+      {
+        "id": "live",
+        "title": "直播",
+        "kind": "live"
+      }
+    ],
+    "channels": [
+      {
+        "id": "discover",
+        "title": "发现",
+        "kind": "shelves"
+      },
+      {
+        "id": "live",
+        "title": "直播",
+        "kind": "live"
+      }
+    ]
+  },
+  "comicChapter": {
+    "bookId": "jm::422866",
+    "bookTitle": "示例漫画",
+    "chapterId": "ep-2",
+    "title": "第2话",
+    "index": 1,
+    "total": 12,
+    "prevId": "ep-1",
+    "nextId": "ep-3",
+    "pageIndex": 3,
+    "pages": [
+      {
+        "index": 0,
+        "url": "http://127.0.0.1:43210/api/v1/modes/comic/comic/image?ticket=eyJzb3VyY2VLZXkiOiJqbSIsImNvbWljSWQiOiI0MjI4NjYiLCJjaGFwdGVySWQiOiJlcC0yIiwiaW1hZ2VLZXkiOiIwMDAwMS53ZWJwIn0\u0026token=abc",
+        "width": 800,
+        "height": 1200
+      }
+    ]
+  },
+  "comicPromptReply": {
+    "value": "ABCD",
+    "index": 1
+  },
+  "comicPrompts": {
+    "prompts": [
+      {
+        "id": "prompt-1",
+        "sourceKey": "jm",
+        "sourceName": "示例漫源",
+        "kind": "input",
+        "title": "请输入验证码",
+        "message": "验证码错误，请重试",
+        "imageDataUrl": "data:image/png;base64,iVBORw0KGgo=",
+        "createdAt": "2026-12-03T18:00:00Z"
+      },
+      {
+        "id": "prompt-2",
+        "sourceKey": "jm",
+        "sourceName": "示例漫源",
+        "kind": "select",
+        "title": "选择线路",
+        "options": [
+          "主线路",
+          "备用线路"
+        ],
+        "initialIndex": 1,
+        "createdAt": "2026-12-03T18:00:00Z"
+      }
+    ],
+    "notices": [
+      {
+        "id": "notice-1",
+        "sourceKey": "jm",
+        "title": "提示",
+        "message": "登录成功",
+        "createdAt": "2026-12-03T18:00:00Z"
+      }
+    ]
+  },
+  "comicSources": {
+    "repos": [
+      {
+        "url": "https://example.com/venera-configs/index.json",
+        "name": "example/venera-configs",
+        "updatedAt": "2026-12-03T18:00:00Z",
+        "sources": [
+          {
+            "key": "jm",
+            "name": "示例漫源",
+            "fileName": "jm.js",
+            "version": "1.0.0",
+            "description": "示例 Venera 漫源",
+            "url": "https://example.com/venera-configs/jm.js"
+          }
+        ]
+      }
+    ],
+    "sources": [
+      {
+        "key": "jm",
+        "name": "示例漫源",
+        "version": "1.0.0",
+        "url": "https://example.com/venera-configs/jm.js",
+        "siteUrl": "https://jm.example.com",
+        "description": "示例 Venera 漫源",
+        "enabled": true,
+        "networkMode": "custom",
+        "proxyUrl": "http://127.0.0.1:7890",
+        "repoUrl": "https://example.com/venera-configs/index.json",
+        "settingsSchema": [
+          {
+            "key": "quality",
+            "title": "画质",
+            "type": "select",
+            "options": [
+              {
+                "value": "hd",
+                "text": "高清"
+              }
+            ],
+            "default": "hd"
+          }
+        ],
+        "settings": {
+          "quality": "hd"
+        },
+        "hasAccount": true,
+        "hasAccountLogin": true,
+        "hasExplore": true,
+        "hasCategory": true,
+        "hasSearch": true,
+        "exploreTabs": [
+          {
+            "index": 0,
+            "title": "推荐",
+            "type": "multiPageComicList"
+          }
+        ]
+      }
+    ]
+  },
+  "commentLikeRequest": {
+    "id": "BV1xx411c7mD",
+    "commentId": "c1",
+    "like": true
+  },
+  "commentLikeResult": {
+    "liked": true
+  },
+  "commentPage": {
+    "items": [
+      {
+        "id": "c1",
+        "author": "观众",
+        "avatar": "",
+        "text": "不错",
+        "timeText": "刚刚",
+        "location": "广东",
+        "replyTo": "作者",
+        "likeCount": 3,
+        "liked": true,
+        "replyCount": 1,
+        "pinned": true,
+        "level": 6,
+        "vip": true,
+        "isAuthor": true,
+        "images": [
+          "https://example.com/comment.jpg"
+        ],
+        "replies": [
+          {
+            "id": "r1",
+            "author": "作者",
+            "avatar": "https://example.com/avatar.jpg",
+            "replyTo": "观众",
+            "text": "谢谢",
+            "timeText": "刚刚",
+            "location": "浙江",
+            "likeCount": 2,
+            "images": [
+              "https://example.com/reply.jpg"
+            ],
+            "segments": [
+              {
+                "kind": "mention",
+                "text": "@观众"
+              },
+              {
+                "kind": "text",
+                "text": " 谢谢"
+              }
+            ]
+          }
+        ],
+        "segments": [
+          {
+            "kind": "text",
+            "text": "不错"
+          },
+          {
+            "kind": "emote",
+            "text": "[doge]",
+            "url": "https://example.com/doge.png",
+            "size": 2
+          }
+        ],
+        "translatable": true
+      }
+    ],
+    "nextCursor": "p2",
+    "hasMore": true,
+    "total": 26000
+  },
+  "commentPostRequest": {
+    "id": "BV1xx411c7mD",
+    "text": "回复一下",
+    "replyId": "c1",
+    "replyToReplyId": "r1"
+  },
+  "commentTranslation": {
+    "text": "讲得真透彻！"
+  },
+  "companionPeers": {
+    "peers": [
+      {
+        "host": "192.168.1.10",
+        "id": "peer-1",
+        "name": "书房电脑",
+        "port": 43220,
+        "ver": "1"
+      }
+    ]
+  },
+  "companionStatus": {
+    "capabilities": [
+      "handoff",
+      "history"
+    ],
+    "host": "192.168.1.10",
+    "lastSyncAt": "2026-12-03T18:00:00Z",
+    "online": true,
+    "paired": true,
+    "peerId": "peer-1",
+    "peerName": "书房电脑",
+    "port": 43220,
+    "saved": [
+      {
+        "peerId": "peer-1",
+        "peerName": "书房电脑",
+        "host": "192.168.1.10",
+        "port": 43220,
+        "version": "1",
+        "active": true,
+        "online": true,
+        "capabilities": [
+          "handoff",
+          "history"
+        ],
+        "lastSyncAt": "2026-12-03T18:00:00Z",
+        "hasSnapshot": true,
+        "snapshotFiles": 3
+      },
+      {
+        "peerId": "peer-2",
+        "peerName": "MyDouyin NAS",
+        "host": "192.168.1.20",
+        "port": 43220,
+        "version": "1",
+        "active": false,
+        "online": false,
+        "capabilities": [
+          "export",
+          "tvbox-engine"
+        ],
+        "lastSyncAt": "2026-12-02T10:00:00Z",
+        "hasSnapshot": true,
+        "snapshotFiles": 2
+      }
+    ]
+  },
+  "companionSyncResult": {
+    "files": 3,
+    "history": 42
+  },
+  "danmakuPage": {
+    "items": [
+      {
+        "timeSec": 1.5,
+        "text": "前方高能",
+        "color": "#ff0000",
+        "mode": 5,
+        "size": 25,
+        "user": "观众A",
+        "badge": "荣誉 8"
+      }
+    ]
+  },
+  "detail": {
+    "card": {
+      "source": "bili",
+      "id": "BV1xx411c7mD",
+      "title": "标题",
+      "subtitle": "副标题或更新时间",
+      "author": "UP主/导演",
+      "authorId": "12345",
+      "cover": "https://example.com/cover.jpg",
+      "coverFormat": "auto",
+      "aspect": "16:9",
+      "badge": "4K · 12集全",
+      "score": "9.2",
+      "durationSec": 620,
+      "progressSec": 145,
+      "episode": 2,
+      "totalEpisodes": 12,
+      "ref": 0,
+      "isLive": false,
+      "isVertical": false,
+      "watchedAt": "2026-12-03T18:00:00Z",
+      "extra": {}
+    },
+    "description": "剧情简介",
+    "tags": [
+      "剧情",
+      "科幻"
+    ],
+    "year": "2026",
+    "area": "中国大陆",
+    "actors": [
+      "演员A"
+    ],
+    "routes": [
+      {
+        "id": "route-0",
+        "name": "主线路",
+        "episodes": [
+          {
+            "index": 0,
+            "id": "ep1",
+            "title": "第1集",
+            "ref": 1001,
+            "durationSec": 2700,
+            "url": "",
+            "extra": {},
+            "watched": true
+          }
+        ]
+      }
+    ],
+    "resumeRouteId": "route-0",
+    "resumeEpisodeIndex": 0,
+    "resumePositionSec": 0,
+    "related": [],
+    "canCollect": true,
+    "collected": false,
+    "canFollow": false,
+    "followed": false
+  },
+  "diagnosticsSnapshot": {
+    "report": "MyDouyin 0.3.12-tv (312)\n设备  Dangbei B3\nAndroid 9  SDK=28",
+    "version": "0.3.12",
+    "platform": "Android TV",
+    "osDetail": "Dangbei B3，Android 9",
+    "mode": "红果短剧（MyHongguo）",
+    "updatedAt": 1797177600000
+  },
+  "diskListing": {
+    "entries": [
+      {
+        "cover": "",
+        "id": "remote:d1:/a.mp4",
+        "isDir": false,
+        "isVideo": true,
+        "name": "a.mp4",
+        "path": "/a.mp4",
+        "size": 1024,
+        "url": ""
+      }
+    ]
+  },
+  "dmInbox": {
+    "conversations": [
+      {
+        "id": "0:1:111:222",
+        "name": "小明",
+        "avatar": "http://127.0.0.1:43210/api/v1/image?source=douyin\u0026url=a",
+        "lastText": "看这个",
+        "lastAt": 1765764000000,
+        "unread": 2
+      },
+      {
+        "id": "group-1",
+        "name": "家人群",
+        "avatar": "",
+        "group": true,
+        "lastText": "妈妈：吃饭了",
+        "lastAt": 1765763000000,
+        "unread": 0
+      }
+    ]
+  },
+  "dmThread": {
+    "conversation": {
+      "id": "0:1:111:222",
+      "name": "小明",
+      "avatar": "",
+      "lastText": "看这个",
+      "lastAt": 1765764000000,
+      "unread": 0
+    },
+    "messages": [
+      {
+        "kind": "text",
+        "text": "在吗",
+        "at": 1765763900000
+      },
+      {
+        "kind": "text",
+        "mine": true,
+        "text": "在",
+        "at": 1765763950000
+      },
+      {
+        "kind": "share",
+        "text": "看这个",
+        "share": {
+          "source": "douyin",
+          "id": "v42",
+          "title": "猫猫视频",
+          "subtitle": "",
+          "author": "",
+          "authorId": "",
+          "cover": "",
+          "coverFormat": "",
+          "aspect": "9:16",
+          "badge": "",
+          "score": "",
+          "durationSec": 0,
+          "progressSec": 0,
+          "episode": 0,
+          "totalEpisodes": 0,
+          "ref": 0,
+          "isLive": false,
+          "isVertical": true,
+          "watchedAt": null,
+          "extra": null
+        },
+        "at": 1765764000000
+      },
+      {
+        "kind": "tip",
+        "text": "对方回复或关注你之前，只能发送一条文字消息",
+        "at": 1765764001000
+      }
+    ]
+  },
+  "douyinShareFriends": {
+    "friends": [
+      {
+        "id": "sec-alice",
+        "uid": "1001",
+        "name": "阿明",
+        "nickname": "小明同学",
+        "avatar": "http://127.0.0.1:43210/api/v1/image?source=douyin\u0026url=a"
+      },
+      {
+        "id": "558899",
+        "name": "家人群",
+        "avatar": "http://127.0.0.1:43210/api/v1/image?source=douyin\u0026url=g",
+        "group": true
+      }
+    ]
+  },
+  "douyinShareRequest": {
+    "videoId": "7345678901234567890",
+    "targetId": "sec-alice",
+    "name": "阿明",
+    "avatar": "https://p3.douyinpic.com/aweme-avatar/a1.jpg",
+    "note": "快看这个视频"
+  },
+  "douyinShareResult": {
+    "ok": true
+  },
+  "downloadRequest": {
+    "source": "bili",
+    "id": "BV1xx411c7mD",
+    "title": "标题",
+    "subtitle": "第1集",
+    "author": "UP主",
+    "cover": "https://example.com/cover.jpg",
+    "aspect": "16:9",
+    "routeId": "route-0",
+    "episodeIndex": 0,
+    "episodeId": "ep1",
+    "quality": "80",
+    "audioQuality": "30280"
+  },
+  "downloadsResponse": {
+    "items": [
+      {
+        "jobId": "dl-1",
+        "source": "bili",
+        "id": "BV1xx411c7mD",
+        "title": "标题",
+        "subtitle": "第1集",
+        "author": "UP主",
+        "cover": "https://example.com/cover.jpg",
+        "aspect": "16:9",
+        "episodeIndex": 0,
+        "episodeId": "ep1",
+        "quality": "80",
+        "mediaType": "video",
+        "streamType": "progressive",
+        "status": "completed",
+        "progress": 1,
+        "bytesDone": 52428800,
+        "bytesTotal": 52428800,
+        "filePath": "/data/user/0/dev.margbug.mydouyin.tv/files/core/downloads/dl-1.mp4",
+        "fileUrl": "http://127.0.0.1:43210/api/v1/downloads/dl-1/file?token=abc",
+        "danmakuEndpoint": "/api/v1/downloads/dl-1/danmaku",
+        "totalEpisodes": 12,
+        "positionSec": 145,
+        "durationSec": 620,
+        "watched": true,
+        "skipIntroSec": 90,
+        "skipOutroSec": 60,
+        "error": "",
+        "createdAt": "2026-12-03T18:00:00Z",
+        "updatedAt": "2026-12-03T18:05:00Z"
+      }
+    ]
+  },
+  "dynamicDetail": {
+    "postBody": {
+      "title": "图文标题",
+      "blocks": [
+        {
+          "kind": "heading",
+          "runs": [
+            {
+              "text": "第一节"
+            }
+          ]
+        },
+        {
+          "kind": "image",
+          "ratio": 1.5
+        },
+        {
+          "kind": "quote",
+          "runs": [
+            {
+              "text": "来源",
+              "url": "https://example.com/"
+            }
+          ]
+        }
+      ],
+      "images": [
+        "https://example.com/post.jpg"
+      ]
+    },
+    "card": {
+      "source": "bili",
+      "id": "dyn:202",
+      "title": "图文标题",
+      "subtitle": "",
+      "author": "",
+      "authorId": "",
+      "cover": "",
+      "coverFormat": "",
+      "aspect": "",
+      "badge": "",
+      "score": "",
+      "durationSec": 0,
+      "progressSec": 0,
+      "episode": 0,
+      "totalEpisodes": 0,
+      "ref": 0,
+      "isLive": false,
+      "isVertical": false,
+      "watchedAt": null,
+      "extra": null
+    },
+    "description": "",
+    "tags": null,
+    "year": "",
+    "area": "",
+    "actors": null,
+    "routes": null,
+    "resumeRouteId": "",
+    "resumeEpisodeIndex": 0,
+    "resumePositionSec": 0,
+    "related": null,
+    "canCollect": false,
+    "collected": false,
+    "canFollow": false,
+    "followed": false
+  },
+  "emotePanel": {
+    "packages": [
+      {
+        "id": "1",
+        "title": "小黄脸",
+        "icon": "https://example.com/icon.png",
+        "emotes": [
+          {
+            "text": "[doge]",
+            "url": "https://example.com/doge.png"
+          }
+        ]
+      },
+      {
+        "id": "4",
+        "title": "颜文字",
+        "text": true,
+        "emotes": [
+          {
+            "text": "_(:з」∠)_"
+          }
+        ]
+      }
+    ]
+  },
+  "errorBody": {
+    "error": {
+      "code": "need_login",
+      "message": "需要登录哔哩哔哩后查看动态",
+      "action": "login"
+    }
+  },
+  "errorVerifyBody": {
+    "error": {
+      "code": "need_verify",
+      "message": "抖音要求先完成验证",
+      "action": "companion",
+      "verify": {
+        "pageUrl": "https://www.douyin.com/user/self",
+        "probeUrl": "https://www.douyin.com/aweme/v1/web/comment/list/reply/?device_platform=webapp\u0026aid=6383\u0026channel=channel_pc_web\u0026item_id=1\u0026comment_id=2\u0026cut_version=1\u0026cursor=0\u0026count=20\u0026item_type=0",
+        "probeHeaders": {
+          "bd-ticket-guard-version": "2"
+        }
+      }
+    }
+  },
+  "eventDownloadUpdated": {
+    "type": "download.updated",
+    "payload": {
+      "jobId": "dl-2",
+      "source": "douyin",
+      "id": "7300000000000000001",
+      "title": "短视频",
+      "subtitle": "",
+      "author": "",
+      "cover": "",
+      "aspect": "",
+      "episodeIndex": 0,
+      "episodeId": "",
+      "quality": "",
+      "mediaType": "video",
+      "streamType": "hls",
+      "status": "downloading",
+      "progress": 0.42,
+      "bytesDone": 4200,
+      "bytesTotal": 10000,
+      "filePath": "",
+      "fileUrl": "",
+      "danmakuEndpoint": "",
+      "totalEpisodes": 0,
+      "positionSec": 0,
+      "durationSec": 0,
+      "watched": false,
+      "skipIntroSec": 0,
+      "skipOutroSec": 0,
+      "error": "",
+      "createdAt": "2026-12-03T18:00:00Z",
+      "updatedAt": "2026-12-03T18:01:00Z"
+    }
+  },
+  "eventRemoteSearch": {
+    "type": "remote.search",
+    "payload": {
+      "mode": "all",
+      "query": "三体"
+    }
+  },
+  "eventTVBoxQR": {
+    "type": "tvbox.qr",
+    "payload": {
+      "image": "data:image/png;base64,iVBORw0KGgo=",
+      "message": "网盘源需使用夸克APP扫码登录"
+    }
+  },
+  "fanqieRemoveRecent": {
+    "source": "fanqie",
+    "id": "7200000000000000001",
+    "authorId": "",
+    "action": "removeRecent",
+    "on": true
+  },
+  "feedPage": {
+    "hero": null,
+    "shelves": [
+      {
+        "id": "hot",
+        "title": "热门精选",
+        "aspect": "2:3",
+        "items": [],
+        "hasMore": false,
+        "cursor": ""
+      }
+    ],
+    "items": [],
+    "filters": [
+      {
+        "key": "type",
+        "label": "分类",
+        "options": [
+          {
+            "value": "",
+            "label": "全部"
+          }
+        ]
+      }
+    ],
+    "nextCursor": "",
+    "hasMore": false,
+    "prevCursor": "newer-posts:sec-1#a1",
+    "itemsError": {
+      "code": "need_login",
+      "message": "登录后可以看全部",
+      "action": "login"
+    }
+  },
+  "health": {
+    "companionOnline": false,
+    "ok": true,
+    "remoteWebUrl": "http://192.168.1.100:43212/remote",
+    "version": "tvcore-1"
+  },
+  "historyResponse": {
+    "items": [
+      {
+        "source": "bili",
+        "id": "BV1xx411c7mD",
+        "title": "标题",
+        "subtitle": "副标题或更新时间",
+        "author": "UP主/导演",
+        "authorId": "12345",
+        "cover": "https://example.com/cover.jpg",
+        "coverFormat": "auto",
+        "aspect": "16:9",
+        "badge": "4K · 12集全",
+        "score": "9.2",
+        "durationSec": 620,
+        "progressSec": 145,
+        "episode": 2,
+        "totalEpisodes": 12,
+        "ref": 0,
+        "isLive": false,
+        "isVertical": false,
+        "watchedAt": "2026-12-03T18:00:00Z",
+        "extra": {}
+      }
+    ],
+    "modes": [
+      "bili",
+      "douyin"
+    ]
+  },
+  "importSourcesRequest": {
+    "text": "{\"urls\":[{\"name\":\"主源\",\"url\":\"https://example.com/a.json\"}]}",
+    "name": "sources.json"
+  },
+  "importSourcesResult": {
+    "added": [
+      {
+        "id": "sub-2",
+        "kind": "sub",
+        "name": "主源"
+      }
+    ],
+    "duplicates": 1,
+    "failed": [
+      {
+        "name": "备用源",
+        "message": "404 Not Found"
+      }
+    ]
+  },
+  "interaction": {
+    "source": "bili",
+    "id": "BV1xx411c7mD",
+    "authorId": "12345",
+    "action": "like",
+    "on": true
+  },
+  "liveCommentRequest": {
+    "source": "live",
+    "id": "douyin:123456",
+    "text": "主播好"
+  },
+  "liveCommentResult": {
+    "item": {
+      "timeSec": 0,
+      "text": "主播好",
+      "color": "",
+      "mode": 1,
+      "size": 0,
+      "user": "我"
+    }
+  },
+  "liveFollowRequest": {
+    "input": "https://www.huya.com/660000"
+  },
+  "liveFollowResult": {
+    "card": {
+      "source": "bili",
+      "id": "BV1xx411c7mD",
+      "title": "标题",
+      "subtitle": "副标题或更新时间",
+      "author": "UP主/导演",
+      "authorId": "12345",
+      "cover": "https://example.com/cover.jpg",
+      "coverFormat": "auto",
+      "aspect": "16:9",
+      "badge": "4K · 12集全",
+      "score": "9.2",
+      "durationSec": 620,
+      "progressSec": 145,
+      "episode": 2,
+      "totalEpisodes": 12,
+      "ref": 0,
+      "isLive": false,
+      "isVertical": false,
+      "watchedAt": "2026-12-03T18:00:00Z",
+      "extra": {}
+    },
+    "added": true
+  },
+  "liveGroups": {
+    "groups": [
+      {
+        "channels": [
+          {
+            "group": "央视",
+            "id": "c1",
+            "logo": "",
+            "name": "CCTV1",
+            "urls": [
+              "http://example.com/1.m3u8"
+            ]
+          }
+        ],
+        "name": "央视"
+      }
+    ]
+  },
+  "mediaCard": {
+    "source": "bili",
+    "id": "BV1xx411c7mD",
+    "title": "标题",
+    "subtitle": "副标题或更新时间",
+    "author": "UP主/导演",
+    "authorId": "12345",
+    "cover": "https://example.com/cover.jpg",
+    "coverFormat": "auto",
+    "aspect": "16:9",
+    "badge": "4K · 12集全",
+    "score": "9.2",
+    "durationSec": 620,
+    "progressSec": 145,
+    "episode": 2,
+    "totalEpisodes": 12,
+    "ref": 0,
+    "isLive": false,
+    "isVertical": false,
+    "watchedAt": "2026-12-03T18:00:00Z",
+    "extra": {}
+  },
+  "modeInfo": {
+    "id": "tvbox",
+    "name": "MyTV",
+    "label": "影视",
+    "accentColor": "#0EA5E9",
+    "isVertical": false,
+    "ready": true,
+    "signedIn": false,
+    "needsLogin": false,
+    "needsProxy": false
+  },
+  "modesResponse": {
+    "modes": [
+      {
+        "id": "tvbox",
+        "name": "MyTV",
+        "label": "影视",
+        "accentColor": "#0EA5E9",
+        "isVertical": false,
+        "ready": true,
+        "signedIn": false,
+        "needsLogin": false,
+        "needsProxy": false
+      },
+      {
+        "id": "live",
+        "name": "MyLive",
+        "label": "聚合直播",
+        "accentColor": "#10B981",
+        "isVertical": false,
+        "ready": true,
+        "signedIn": false,
+        "needsLogin": false,
+        "needsProxy": false
+      }
+    ]
+  },
+  "pairRequest": {
+    "code": "123456",
+    "host": "192.168.1.10",
+    "port": 43220
+  },
+  "pairResult": {
+    "paired": true,
+    "peerId": "peer-1",
+    "peerName": "书房电脑"
+  },
+  "playRequest": {
+    "source": "bili",
+    "id": "BV1xx411c7mD",
+    "routeId": "",
+    "episodeIndex": 0,
+    "episodeId": "",
+    "quality": "",
+    "audioQuality": "30280",
+    "audioTrack": "ja.3",
+    "extra": {}
+  },
+  "playSession": {
+    "sessionId": "sess-1",
+    "source": "bili",
+    "id": "BV1xx411c7mD",
+    "title": "标题",
+    "subtitle": "第1集",
+    "author": "UP主",
+    "authorId": "12345",
+    "authorAvatar": "http://127.0.0.1:43210/api/v1/image?url=https%3A%2F%2Fexample.com%2Fa.jpg\u0026source=bili",
+    "cover": "http://127.0.0.1:43210/api/v1/image?url=https%3A%2F%2Fexample.com%2Fc.jpg\u0026source=bili",
+    "pubTime": "2026-12-13",
+    "ipLabel": "广东",
+    "isLive": false,
+    "isVertical": false,
+    "aspectRatio": 1.7777,
+    "streamUrl": "http://127.0.0.1:43211/s/xxxx/stream.m3u8",
+    "streamType": "hls",
+    "headers": {},
+    "audioUrl": "",
+    "volumeGain": 0.75,
+    "durationSec": 620,
+    "resumePositionSec": 145,
+    "skipIntroSec": 0,
+    "skipOutroSec": 0,
+    "qualities": [
+      {
+        "id": "80",
+        "label": "1080P 高清",
+        "active": true
+      }
+    ],
+    "audioQualities": [
+      {
+        "id": "30251",
+        "label": "Hi-Res 无损",
+        "active": false
+      },
+      {
+        "id": "30280",
+        "label": "高音质 192K",
+        "active": true
+      }
+    ],
+    "audioTracks": [
+      {
+        "id": "ja.3",
+        "label": "日本語（原声）",
+        "active": true
+      },
+      {
+        "id": "en.4",
+        "label": "English",
+        "active": false
+      }
+    ],
+    "routes": [
+      {
+        "id": "route-0",
+        "name": "主线路",
+        "active": true
+      },
+      {
+        "id": "season",
+        "name": "合集",
+        "active": false,
+        "episodes": [
+          {
+            "index": 0,
+            "id": "BV1",
+            "title": "合集第一个",
+            "ref": 0,
+            "durationSec": 0,
+            "url": "",
+            "extra": null
+          }
+        ]
+      }
+    ],
+    "episodes": [],
+    "currentEpisodeIndex": 0,
+    "chapters": [
+      {
+        "title": "正文",
+        "startSec": 15,
+        "endSec": 90,
+        "cover": "https://example.com/chapter.jpg"
+      }
+    ],
+    "subtitles": [
+      {
+        "id": "zh-en",
+        "label": "中英双语",
+        "lang": "zh-Hans",
+        "url": "http://127.0.0.1:43210/api/v1/subtitle?id=1",
+        "format": "vtt",
+        "bilingual": true
+      }
+    ],
+    "danmaku": {
+      "supported": true,
+      "mode": "vod",
+      "endpoint": "/api/v1/danmaku?source=bili\u0026id=BV1xx411c7mD\u0026ep=0",
+      "wsEndpoint": ""
+    },
+    "actions": {
+      "canLike": true,
+      "liked": false,
+      "canCollect": true,
+      "collected": false,
+      "canFollow": true,
+      "followed": false,
+      "likeCount": 1234,
+      "coinCount": 321,
+      "favoriteCount": 456,
+      "shareCount": 78,
+      "commentCount": 56
+    },
+    "nextCard": null,
+    "seekPreviewEndpoint": "/api/v1/seek-preview?ep=0\u0026id=BV1xx411c7mD\u0026source=bili",
+    "drama": {
+      "seasonNumber": 2,
+      "seasonCount": 3,
+      "score": "9.1"
+    },
+    "photos": [
+      {
+        "url": "http://127.0.0.1:43210/api/v1/image?source=douyin\u0026url=p1",
+        "width": 1080,
+        "height": 1440
+      }
+    ]
+  },
+  "pluginMarketResponse": {
+    "plugins": [
+      {
+        "id": "dongpian",
+        "label": "懂片帝",
+        "description": "聚合影视与 AI 找片",
+        "author": "MyDouyin Official",
+        "version": "0.2.0",
+        "installedVersion": "0.1.0",
+        "state": "update_available",
+        "group": "vod_drama",
+        "accentColor": "#6366F1",
+        "capabilities": [
+          "search",
+          "ai_search"
+        ],
+        "tags": [
+          "官方精选"
+        ],
+        "official": true,
+        "iconUrl": "/api/v1/modes/dongpian/icon"
+      },
+      {
+        "id": "radio",
+        "label": "网络电台",
+        "description": "",
+        "version": "0.1.0",
+        "state": "not_installed",
+        "capabilities": [],
+        "tags": []
+      }
+    ]
+  },
+  "pluginModeInfo": {
+    "id": "notes",
+    "name": "MyNotes",
+    "label": "笔记",
+    "group": "video_community",
+    "accentColor": "#FF2442",
+    "isVertical": false,
+    "ready": true,
+    "signedIn": false,
+    "needsLogin": false,
+    "needsProxy": false,
+    "capabilities": [
+      "catalog",
+      "detail",
+      "comments",
+      "interact"
+    ],
+    "iconUrl": "/api/v1/modes/notes/icon",
+    "isPlugin": true,
+    "layout": "waterfall"
+  },
+  "pluginSettingActionRequest": {
+    "actionId": "save_server",
+    "payload": {
+      "server_url": "http://192.168.1.50:8096",
+      "username": "alice"
+    }
+  },
+  "pluginSettingActionResult": {
+    "message": "已连接并保存服务器",
+    "reload": true,
+    "schema": {
+      "title": "Emby 服务器设置",
+      "status": "已连接 · Home Emby (alice)",
+      "statusTone": "ok",
+      "sections": []
+    }
+  },
+  "pluginSettings": {
+    "title": "Emby 服务器设置",
+    "status": "已连接 · Home Emby (alice)",
+    "statusTone": "ok",
+    "sections": [
+      {
+        "id": "connection",
+        "title": "连接设置",
+        "description": "配置家庭 Emby / Jellyfin 服务器地址与凭据",
+        "fields": [
+          {
+            "key": "server_url",
+            "kind": "text",
+            "label": "服务器地址",
+            "placeholder": "http://192.168.1.50:8096",
+            "value": "http://192.168.1.50:8096"
+          },
+          {
+            "key": "password",
+            "kind": "password",
+            "label": "密码",
+            "placeholder": "留空保持不变",
+            "hasSecret": true,
+            "badge": "已保存"
+          },
+          {
+            "key": "direct_play",
+            "kind": "toggle",
+            "label": "优先直连原画",
+            "boolValue": true,
+            "actionId": "toggle_direct_play"
+          },
+          {
+            "key": "bitrate",
+            "kind": "select",
+            "label": "转码码率",
+            "value": "20m",
+            "options": [
+              {
+                "value": "auto",
+                "label": "自动"
+              },
+              {
+                "value": "20m",
+                "label": "20 Mbps"
+              }
+            ],
+            "actionId": "set_bitrate"
+          },
+          {
+            "key": "save",
+            "kind": "button",
+            "label": "测试并保存",
+            "actionId": "save_server",
+            "buttonLabel": "连接并保存"
+          },
+          {
+            "key": "servers",
+            "kind": "list",
+            "label": "已保存服务器",
+            "actionId": "manage_servers",
+            "items": [
+              {
+                "id": "srv-1",
+                "title": "Home Emby",
+                "subtitle": "http://192.168.1.50:8096",
+                "badge": "当前",
+                "enabled": true,
+                "hasToggle": true,
+                "removable": true
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "progressReport": {
+    "sessionId": "sess-1",
+    "source": "bili",
+    "id": "BV1xx411c7mD",
+    "episodeIndex": 0,
+    "ref": 1001,
+    "positionSec": 145,
+    "durationSec": 620,
+    "finished": false,
+    "card": {
+      "source": "bili",
+      "id": "BV1xx411c7mD",
+      "title": "标题",
+      "subtitle": "副标题或更新时间",
+      "author": "UP主/导演",
+      "authorId": "12345",
+      "cover": "https://example.com/cover.jpg",
+      "coverFormat": "auto",
+      "aspect": "16:9",
+      "badge": "4K · 12集全",
+      "score": "9.2",
+      "durationSec": 620,
+      "progressSec": 145,
+      "episode": 2,
+      "totalEpisodes": 12,
+      "ref": 0,
+      "isLive": false,
+      "isVertical": false,
+      "watchedAt": "2026-12-03T18:00:00Z",
+      "extra": {}
+    }
+  },
+  "proxyUpdate": {
+    "proxyUrl": "http://127.0.0.1:7890"
+  },
+  "qrPoll": {
+    "qrUrl": "https://example.com/qr-refreshed",
+    "slowDown": true,
+    "status": "waiting",
+    "account": "",
+    "message": "等待扫码"
+  },
+  "qrStart": {
+    "sessionId": "qr-1",
+    "qrUrl": "https://example.com/qr",
+    "userCode": "ABCD-1234",
+    "verificationUrl": "https://example.com/device",
+    "expiresInSec": 180,
+    "pollIntervalSec": 5,
+    "hint": "请扫码登录"
+  },
+  "readChapter": {
+    "bookId": "7200000000000000001",
+    "bookTitle": "四季",
+    "itemId": "7200000000000000102",
+    "title": "第二章 落雪",
+    "index": 1,
+    "total": 3,
+    "prevId": "7200000000000000101",
+    "nextId": "7200000000000000103",
+    "paragraphs": [
+      "落雪了。",
+      "天黑了。"
+    ],
+    "paragraph": 1,
+    "locked": false,
+    "notice": "这一章用了番茄的加密字体，有些字显示不出来",
+    "images": [
+      {
+        "index": 1,
+        "url": "http://127.0.0.1:43210/api/v1/image?source=weread\u0026url=https%3A%2F%2Fres.weread.qq.com%2Fp.jpg",
+        "ratio": 1.5
+      }
+    ]
+  },
+  "readProgress": {
+    "bookId": "7200000000000000001",
+    "itemId": "7200000000000000102",
+    "paragraph": 1
+  },
+  "searchResponse": {
+    "sections": [
+      {
+        "source": "bili",
+        "kind": "video",
+        "label": "B站",
+        "items": [
+          {
+            "source": "bili",
+            "id": "BV1xx411c7mD",
+            "title": "标题",
+            "subtitle": "副标题或更新时间",
+            "author": "UP主/导演",
+            "authorId": "12345",
+            "cover": "https://example.com/cover.jpg",
+            "coverFormat": "auto",
+            "aspect": "16:9",
+            "badge": "4K · 12集全",
+            "score": "9.2",
+            "durationSec": 620,
+            "progressSec": 145,
+            "episode": 2,
+            "totalEpisodes": 12,
+            "ref": 0,
+            "isLive": false,
+            "isVertical": false,
+            "watchedAt": "2026-12-03T18:00:00Z",
+            "extra": {}
+          }
+        ],
+        "error": "",
+        "nextCursor": "2"
+      }
+    ]
+  },
+  "seekPreview": {
+    "sheets": [
+      "http://127.0.0.1:43210/api/v1/image?source=bili\u0026url=https%3A%2F%2Fi0.hdslb.com%2Fbfs%2Fvideoshot%2F1.jpg"
+    ],
+    "count": 3,
+    "cols": 10,
+    "rows": 10,
+    "width": 160,
+    "height": 90,
+    "timesMs": [
+      0,
+      4000,
+      8000
+    ]
+  },
+  "settings": {
+    "theme": "dark",
+    "proxyUrl": "",
+    "tvboxUseProxy": false,
+    "tvboxLocalT3": false,
+    "skipLive": false,
+    "autoNext": true,
+    "danmaku": true,
+    "danmakuDensity": 1,
+    "danmakuSize": 1,
+    "danmakuOpacity": 0.85,
+    "danmakuArea": 0.35,
+    "danmakuLines": 0,
+    "danmakuBlock": [
+      "剧透"
+    ],
+    "subtitles": true,
+    "subtitleBilingual": true,
+    "subtitleSize": 1,
+    "oledBlack": false,
+    "shortVideoScale": "fit_center",
+    "skipIntroOutro": true,
+    "loudnessNorm": true,
+    "defaultSpeed": 2.5,
+    "tiktokRegion": "US",
+    "defaultMode": "tvbox",
+    "preferredQuality": "1080P",
+    "douyinLiveQuality": "",
+    "hongguoResolution": 0,
+    "youtubeQuality": 1440,
+    "youtubeSignedPlay": false,
+    "biliAudioQuality": "flac",
+    "hiddenModes": [
+      "tiktok"
+    ],
+    "newModesDisabled": true,
+    "knownModes": [
+      "tvbox",
+      "bili",
+      "hongguo",
+      "renren",
+      "youtube",
+      "douyin",
+      "tiktok",
+      "live",
+      "fanqie",
+      "ximalaya",
+      "weread",
+      "dongpian"
+    ],
+    "hiddenDouyinChannels": [
+      "picks"
+    ],
+    "hiddenDouyinPickTabs": [
+      0
+    ],
+    "skipAds": true,
+    "douyinFilter": {
+      "skipCommerce": true,
+      "adsInPicks": true,
+      "blockedAuthors": [
+        {
+          "secUid": "sec-ad",
+          "uid": "9",
+          "name": "官方号"
+        }
+      ],
+      "keywords": [
+        "广告"
+      ]
+    },
+    "hideDouyinHot": true,
+    "hideTvboxDisk": true,
+    "tapToPause": "single",
+    "doubleTapLike": false,
+    "doubleTapSeek": false,
+    "backgroundPlayback": true,
+    "incognito": true,
+    "releaseSource": "wget.la",
+    "pluginMarketURLs": [
+      "https://plugins.example.com/index.json"
+    ],
+    "refreshOnEnter": true,
+    "biliSponsor": true,
+    "biliSponsorServer": "https://bsb.example.com",
+    "douyinPickTabs": [
+      {
+        "value": "",
+        "label": "全部"
+      },
+      {
+        "value": "100000",
+        "label": "公开课"
+      }
+    ],
+    "releaseSources": [
+      "github.com",
+      "wget.la"
+    ]
+  },
+  "startCoreConfig": {
+    "deviceId": "android-tv-uuid",
+    "deviceName": "客厅电视",
+    "appVersion": "0.2.87-tv",
+    "systemProxy": "",
+    "enableRemoteWeb": true,
+    "apiPort": 0,
+    "remotePort": 0,
+    "noHevc": false,
+    "utcOffsetSec": 28800
+  },
+  "startCoreResult": {
+    "apiBaseUrl": "http://127.0.0.1:43210",
+    "mediaBaseUrl": "http://127.0.0.1:43211",
+    "remoteWebUrl": "http://192.168.1.100:43212/remote",
+    "token": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "error": ""
+  },
+  "suggestResponse": {
+    "hot": [
+      "热门"
+    ],
+    "recent": [
+      "三体"
+    ],
+    "suggestions": [
+      "三体"
+    ]
+  },
+  "tvDownload": {
+    "state": "ready",
+    "asset": "mydouyin-tv-0.2.91-arm64-v8a.apk",
+    "done": 18145861,
+    "total": 18145861,
+    "path": "/data/user/0/dev.margbug.mydouyin.tv/cache/core/update/1/mydouyin-tv-0.2.91-arm64-v8a.apk",
+    "error": ""
+  },
+  "tvSkipRule": {
+    "id": "site::42",
+    "introSec": 90,
+    "outroSec": 60
+  },
+  "tvUpdate": {
+    "current": "0.2.90",
+    "latest": "0.2.91",
+    "newer": true,
+    "notes": "- 修复九宫格输入",
+    "asset": "mydouyin-tv-0.2.91-arm64-v8a.apk"
+  },
+  "tvboxSearch": {
+    "source": "tvbox",
+    "label": "影视",
+    "items": [],
+    "error": "",
+    "localType3": [
+      "本机站"
+    ],
+    "skippedType3": [
+      "伴侣站"
+    ]
+  },
+  "tvboxSources": {
+    "activeSubId": "sub-1",
+    "disks": [
+      {
+        "id": "d1",
+        "name": "家里 NAS",
+        "kind": "webdav",
+        "url": "http://192.168.1.20:5005",
+        "username": "admin",
+        "rootPath": "/影视"
+      }
+    ],
+    "engineUrl": "http://192.168.1.10:43221",
+    "filterAds": true,
+    "lives": [],
+    "localType3": [
+      "本机站"
+    ],
+    "sites": [
+      {
+        "key": "csp_Douban",
+        "name": "豆瓣",
+        "type": "3",
+        "searchable": true,
+        "active": true
+      }
+    ],
+    "skippedType3": [],
+    "subscriptions": [
+      {
+        "id": "sub-1",
+        "name": "主源",
+        "url": "https://example.com/sub.json",
+        "active": true
+      }
+    ],
+    "tmdbKey": ""
+  },
+  "webdavPatch": {
+    "url": "https://dav.jianguoyun.com/dav/MyDouyin/",
+    "passphrase": "correct horse"
+  },
+  "webdavResult": {
+    "logins": 3,
+    "tvboxSubscriptions": 2
+  },
+  "webdavView": {
+    "url": "https://dav.jianguoyun.com/dav/MyDouyin/",
+    "dir": "home",
+    "user": "me@example.com",
+    "passwordSet": true,
+    "passphraseSet": true
+  }
+}

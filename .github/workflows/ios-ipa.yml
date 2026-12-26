@@ -1,0 +1,217 @@
+name: Build iOS IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Override iOS version (leave empty to use mobile-version.txt)"
+        type: string
+        default: ""
+      run_tests:
+        description: "Run MyDouyinTests on iOS Simulator before packaging"
+        type: boolean
+        default: true
+      test_filter:
+        description: "Optional xcodebuild -only-testing filter (empty runs full suite)"
+        type: string
+        default: ""
+      sign:
+        description: "Sign the IPA with repository signing secrets when configured"
+        type: boolean
+        default: true
+      runner:
+        description: "GitHub Actions macOS runner label"
+        type: string
+        default: "macos-26-intel"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-ios:
+    name: Build iOS arm64 IPA
+    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
+    env:
+      GOTOOLCHAIN: auto
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Select latest stable Xcode
+        run: |
+          BEST_XCODE="$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -vi beta | sort -V | tail -n 1 || true)"
+          if [[ -n "$BEST_XCODE" ]]; then
+            sudo xcode-select -s "$BEST_XCODE/Contents/Developer"
+          fi
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-path
+          uname -m
+
+      - name: Set up Go from go.mod
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build MyDouyinCore.xcframework
+        run: |
+          chmod +x ./scripts/build-ios-core.sh
+          if [[ "${{ inputs.run_tests }}" == "true" ]]; then
+            ./scripts/build-ios-core.sh --slice device --slice simulator --copy-to ios/Frameworks
+          else
+            ./scripts/build-ios-core.sh --slice device --copy-to ios/Frameworks
+          fi
+
+      - name: Run iOS unit tests (Simulator)
+        if: ${{ inputs.run_tests }}
+        timeout-minutes: 35
+        run: |
+          trap 'xcrun simctl shutdown all >/dev/null 2>&1 || true' EXIT
+          SIM_ID="$(xcrun simctl list devices available iPhone --json | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next((x["udid"] for r in sorted(d, reverse=True) for x in d[r] if x.get("isAvailable") and "iPhone" in x.get("name","")), ""))')"
+          test -n "$SIM_ID"
+          echo "Pre-booting Simulator UDID in background: $SIM_ID"
+          nohup xcrun simctl boot "$SIM_ID" >/dev/null 2>&1 </dev/null &
+          echo "Building for testing on Simulator UDID: $SIM_ID"
+          xcodebuild build-for-testing \
+            -project ios/MyDouyin.xcodeproj \
+            -scheme MyDouyin \
+            -destination "platform=iOS Simulator,id=${SIM_ID}" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO
+          echo "Waiting for pre-booted Simulator $SIM_ID to finish boot..."
+          xcrun simctl boot "$SIM_ID" 2>/dev/null || true
+          xcrun simctl bootstatus "$SIM_ID" -b
+          TEST_ARGS=(
+            test-without-building
+            -project ios/MyDouyin.xcodeproj
+            -scheme MyDouyin
+            -destination "platform=iOS Simulator,id=${SIM_ID}"
+            -test-timeouts-enabled YES
+            -default-test-execution-time-allowance 60
+            -maximum-test-execution-time-allowance 120
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO
+          )
+          if [[ -n "${{ inputs.test_filter }}" ]]; then
+            TEST_ARGS+=(-only-testing:"${{ inputs.test_filter }}")
+          fi
+          xcodebuild "${TEST_ARGS[@]}"
+
+      - name: Prepare signing keychain (when secrets configured)
+        id: sign_prep
+        if: ${{ inputs.sign }}
+        env:
+          IOS_P12_BASE64: ${{ secrets.IOS_P12_BASE64 }}
+          IOS_P12_PASSWORD: ${{ secrets.IOS_P12_PASSWORD }}
+          IOS_PROVISION_BASE64: ${{ secrets.IOS_PROVISION_BASE64 }}
+          IOS_BUNDLE_ID: ${{ secrets.IOS_BUNDLE_ID }}
+        run: |
+          if [[ -z "$IOS_P12_BASE64" || -z "$IOS_PROVISION_BASE64" ]]; then
+            echo "Signing secrets not configured; falling back to unsigned IPA."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          SIGN_DIR="$RUNNER_TEMP/ios-signing"
+          mkdir -p "$SIGN_DIR"
+          P12_PATH="$SIGN_DIR/cert.p12"
+          PROV_PATH="$SIGN_DIR/profile.mobileprovision"
+          KEYCHAIN_PATH="$SIGN_DIR/mydouyin-sign.keychain-db"
+          KEYCHAIN_PASS="$(uuidgen)"
+
+          printf '%s' "$IOS_P12_BASE64" | tr -d '[:space:]' | base64 -D > "$P12_PATH"
+          printf '%s' "$IOS_PROVISION_BASE64" | tr -d '[:space:]' | base64 -D > "$PROV_PATH"
+          echo "Decoded signing assets bytes: p12=$(wc -c < "$P12_PATH" | tr -d ' '), provision=$(wc -c < "$PROV_PATH" | tr -d ' ')"
+
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+
+          if ! security import "$P12_PATH" -P "$IOS_P12_PASSWORD" -f pkcs12 -k "$KEYCHAIN_PATH" -A -T /usr/bin/codesign -T /usr/bin/security; then
+            echo "Direct pkcs12 import failed; re-encoding PKCS#12 for macOS Security.framework compatibility..."
+            PEM_PATH="$SIGN_DIR/reencode.pem"
+            COMPAT_P12="$SIGN_DIR/cert-compat.p12"
+            if openssl pkcs12 -in "$P12_PATH" -passin env:IOS_P12_PASSWORD -nodes -out "$PEM_PATH" 2>/dev/null \
+               || openssl pkcs12 -legacy -in "$P12_PATH" -passin env:IOS_P12_PASSWORD -nodes -out "$PEM_PATH" 2>/dev/null; then
+              if openssl pkcs12 -export -in "$PEM_PATH" -out "$COMPAT_P12" -passout "pass:$KEYCHAIN_PASS" -certpbe PBE-SHA1-3DES -keypbe PBE-SHA1-3DES -macalg sha1 2>/dev/null \
+                 || openssl pkcs12 -export -legacy -in "$PEM_PATH" -out "$COMPAT_P12" -passout "pass:$KEYCHAIN_PASS" 2>/dev/null \
+                 || openssl pkcs12 -export -in "$PEM_PATH" -out "$COMPAT_P12" -passout "pass:$KEYCHAIN_PASS"; then
+                rm -f "$PEM_PATH"
+                security import "$COMPAT_P12" -P "$KEYCHAIN_PASS" -f pkcs12 -k "$KEYCHAIN_PATH" -A -T /usr/bin/codesign -T /usr/bin/security
+              else
+                rm -f "$PEM_PATH"
+                echo "Failed to re-encode PKCS#12 bundle." >&2
+                exit 1
+              fi
+            else
+              echo "Failed to parse PKCS#12 with openssl." >&2
+              exit 1
+            fi
+          fi
+
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          EXISTING_KEYCHAINS=()
+          while IFS= read -r kc; do
+            kc="${kc#"${kc%%[![:space:]]*}"}"
+            kc="${kc%\"}"
+            kc="${kc#\"}"
+            [[ -n "$kc" ]] && EXISTING_KEYCHAINS+=("$kc")
+          done < <(security list-keychains -d user)
+          security list-keychains -d user -s "$KEYCHAIN_PATH" "${EXISTING_KEYCHAINS[@]}"
+          security default-keychain -d user -s "$KEYCHAIN_PATH"
+
+          SIGN_HASH="$(security find-identity -v -p codesigning "$KEYCHAIN_PATH" | awk '/1\)/ {print $2; exit}')"
+          if [[ -z "$SIGN_HASH" ]]; then
+            echo "Fetching Apple WWDR G3 intermediate certificate..."
+            curl -fsSL https://www.apple.com/certificateauthority/AppleWWDRCAG3.cer -o "$SIGN_DIR/wwdr-g3.cer"
+            security import "$SIGN_DIR/wwdr-g3.cer" -k "$KEYCHAIN_PATH" -A
+            SIGN_HASH="$(security find-identity -v -p codesigning "$KEYCHAIN_PATH" | awk '/1\)/ {print $2; exit}')"
+          fi
+          security find-identity -v -p codesigning "$KEYCHAIN_PATH" || true
+          test -n "$SIGN_HASH"
+          echo "Resolved codesigning identity hash: $SIGN_HASH"
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
+          echo "identity=$SIGN_HASH" >> "$GITHUB_OUTPUT"
+          echo "provision=$PROV_PATH" >> "$GITHUB_OUTPUT"
+          echo "bundle_id=$IOS_BUNDLE_ID" >> "$GITHUB_OUTPUT"
+          echo "keychain=$KEYCHAIN_PATH" >> "$GITHUB_OUTPUT"
+
+      - name: Build iOS arm64 IPA
+        timeout-minutes: 25
+        run: |
+          chmod +x ./scripts/build-ios-ipa.sh
+          ARGS=(--skip-core --out build.noindex/ios-ipa)
+          if [[ -n "${{ inputs.version }}" ]]; then
+            ARGS+=(--version "${{ inputs.version }}")
+          fi
+          if [[ "${{ steps.sign_prep.outputs.enabled }}" == "true" ]]; then
+            ARGS+=(--sign-identity "${{ steps.sign_prep.outputs.identity }}" --provision "${{ steps.sign_prep.outputs.provision }}")
+            if [[ -n "${{ steps.sign_prep.outputs.bundle_id }}" ]]; then
+              ARGS+=(--bundle-id "${{ steps.sign_prep.outputs.bundle_id }}")
+            fi
+          fi
+          ./scripts/build-ios-ipa.sh "${ARGS[@]}"
+          for f in build.noindex/ios-ipa/*.ipa; do
+            shasum -a 256 "$f" > "${f}.sha256"
+          done
+          ls -lh build.noindex/ios-ipa
+
+      - name: Clean up signing keychain and certificates
+        if: always() && steps.sign_prep.outputs.enabled == 'true'
+        run: |
+          security delete-keychain "${{ steps.sign_prep.outputs.keychain }}" 2>/dev/null || true
+          rm -rf "$RUNNER_TEMP/ios-signing"
+
+      - name: Upload iOS IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MyDouyin-ios-arm64-ipa
+          path: |
+            build.noindex/ios-ipa/*.ipa
+            build.noindex/ios-ipa/*.sha256
+          if-no-files-found: error
+          retention-days: 30

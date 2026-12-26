@@ -1,0 +1,5443 @@
+import UIKit
+
+/// Adopted by screens that draw their own top chrome and hide `UINavigationController.navigationBar`.
+@MainActor
+protocol SystemNavigationBarHiding: AnyObject {
+    var prefersHiddenNavigationBar: Bool { get }
+}
+
+extension UINavigationController {
+    func syncNavigationBarHiddenForTopViewController(animated: Bool) {
+        guard let top = topViewController else { return }
+        let shouldHide = (top as? any SystemNavigationBarHiding)?.prefersHiddenNavigationBar ?? false
+        if isNavigationBarHidden != shouldHide {
+            setNavigationBarHidden(shouldHide, animated: animated)
+        }
+    }
+}
+
+/// Mode-aware primary discover & browse screen pairing a full-screen inline swipe engine
+/// (`抖音 推荐`, `TikTok For You`, `红果 刷剧`) with a Netflix & Apple TV inspired cinematic
+/// browse showcase across all 11 platforms.
+@MainActor
+final class BrowseViewController: UIViewController, SystemNavigationBarHiding {
+
+    var prefersHiddenNavigationBar: Bool { true }
+
+    private enum BrowseSection {
+        case cinematicHero(items: [MediaCard])
+        /// The page's server filter groups, one chip row each; folded, only the first row shows.
+        case filterBar(groups: [FilterGroupItem], expanded: Bool)
+        case status(BrowseStatus)
+        case diskRows([DiskRow])
+        case multiLiveCallout
+        case continueResume(card: MediaCard)
+        case rankedTop10(title: String, items: [MediaCard])
+        case shelf(MediaShelf)
+        case shortGrid(title: String?, items: [MediaCard])
+        case posterGrid(title: String?, items: [MediaCard], aspect: MediaAspect)
+        case hongguoCompactRows(title: String?, items: [MediaCard])
+        case landscapeGrid(title: String?, items: [MediaCard])
+        case liveGrid(title: String?, items: [MediaCard])
+        /// MyLive's rooms as a list (#1579).
+        case liveRows(title: String?, items: [MediaCard])
+        case bookRows(title: String?, items: [MediaCard])
+        case audioRows(title: String?, items: [MediaCard])
+        /// A note community's two columns, each card at its cover's own shape.
+        case waterfall(title: String?, items: [MediaCard])
+        /// A single-column Q&A and article feed (MyZhihu).
+        case feedList(items: [MediaCard], showRanks: Bool)
+        /// X / Twitter full-width 2-tab underlined switcher (`为你推荐` | `正在关注`).
+        case timelineTabs(group: FilterGroupItem)
+        /// X / Twitter single-column microblog timeline stream.
+        case timelineList(items: [MediaCard])
+        case tvboxSources(items: [TvboxSourceItem])
+
+        var itemCount: Int {
+            switch self {
+            case .cinematicHero(let items): return items.count
+            case .filterBar(let groups, let expanded): return expanded ? groups.count : min(groups.count, 1)
+            case .status: return 1
+            case .diskRows(let rows): return rows.count
+            case .multiLiveCallout: return 1
+            case .continueResume: return 1
+            case .rankedTop10(_, let items): return items.count
+            case .shelf(let shelf): return shelf.items.count
+            case .shortGrid(_, let items): return items.count
+            case .posterGrid(_, let items, _): return items.count
+            case .hongguoCompactRows(_, let items): return items.count
+            case .landscapeGrid(_, let items): return items.count
+            case .liveGrid(_, let items): return items.count
+            case .liveRows(_, let items): return items.count
+            case .bookRows(_, let items): return items.count
+            case .audioRows(_, let items): return items.count
+            case .waterfall(_, let items): return items.count
+            case .feedList(let items, _): return items.count
+            case .timelineTabs: return 1
+            case .timelineList(let items): return items.count
+            case .tvboxSources(let items): return items.count
+            }
+        }
+
+        var headerInfo: (title: String, subtitle: String)? {
+            switch self {
+            case .rankedTop10(let title, _):
+                return (title, "")
+            case .shelf(let shelf):
+                return (shelf.title, "")
+            case .shortGrid(let title, _),
+                 .posterGrid(let title, _, _),
+                 .hongguoCompactRows(let title, _),
+                 .landscapeGrid(let title, _),
+                 .liveGrid(let title, _),
+                 .liveRows(let title, _),
+                 .bookRows(let title, _),
+                 .audioRows(let title, _),
+                 .waterfall(let title, _):
+                guard let title, !title.isEmpty else { return nil }
+                return (title, "")
+            case .tvboxSources:
+                return ("已挂载片源与网盘", "")
+            case .diskRows:
+                return ("网盘", "")
+            case .cinematicHero, .filterBar, .status, .multiLiveCallout, .continueResume, .feedList, .timelineTabs, .timelineList:
+                return nil
+            }
+        }
+
+        func card(at index: Int) -> MediaCard? {
+            switch self {
+            case .cinematicHero(let items),
+                 .rankedTop10(_, let items),
+                 .shortGrid(_, let items),
+                 .posterGrid(_, let items, _),
+                 .hongguoCompactRows(_, let items),
+                 .landscapeGrid(_, let items),
+                 .liveGrid(_, let items),
+                 .liveRows(_, let items),
+                 .bookRows(_, let items),
+                 .audioRows(_, let items),
+                 .waterfall(_, let items),
+                 .feedList(let items, _),
+                 .timelineList(let items):
+                return items.indices.contains(index) ? items[index] : nil
+            case .continueResume(let card):
+                return index == 0 ? card : nil
+            case .shelf(let shelf):
+                return shelf.items.indices.contains(index) ? shelf.items[index] : nil
+            case .filterBar, .timelineTabs, .status, .diskRows, .multiLiveCallout, .tvboxSources:
+                return nil
+            }
+        }
+
+        var playlist: [MediaCard] {
+            switch self {
+            case .cinematicHero(let items),
+                 .rankedTop10(_, let items),
+                 .shortGrid(_, let items),
+                 .posterGrid(_, let items, _),
+                 .hongguoCompactRows(_, let items),
+                 .landscapeGrid(_, let items),
+                 .liveGrid(_, let items),
+                 .liveRows(_, let items),
+                 .bookRows(_, let items),
+                 .audioRows(_, let items),
+                 .waterfall(_, let items),
+                 .feedList(let items, _),
+                 .timelineList(let items):
+                return items
+            case .continueResume(let card):
+                return [card]
+            case .shelf(let shelf):
+                return shelf.items
+            case .filterBar, .timelineTabs, .status, .diskRows, .multiLiveCallout, .tvboxSources:
+                return []
+            }
+        }
+
+        var isHorizontallyScrollable: Bool {
+            switch self {
+            case .cinematicHero, .filterBar, .rankedTop10, .shelf:
+                return true
+            default:
+                return false
+            }
+        }
+    }
+
+    /// Height under a note's cover: two title lines, the author row and their spacing.
+    static let waterfallTextHeight: CGFloat = 66
+
+    /// A waterfall's columns: as many as the page would have at `width / scale`, so larger cards come in fewer columns
+    /// (#1450). At the usual size that is two to four; smaller cards on a wide page go past four.
+    static func waterfallColumns(width: CGFloat, scale: CGFloat) -> Int {
+        let logical = width / scale
+        if logical >= 960 { return scale < 1 ? max(4, Int(logical / 320)) : 4 }
+        if logical >= 600 { return 3 }
+        return logical >= 240 ? 2 : 1
+    }
+
+    /// One group holding every card of a waterfall: each goes under the shortest column, as tall
+    /// as its cover's shape at the column's width plus its text.
+    static func waterfallGroup(ratios: [CGFloat], columns: Int, width: CGFloat, gutter: CGFloat, scale: CGFloat) -> NSCollectionLayoutGroup {
+        let frames = waterfallFrames(ratios: ratios, columns: columns, width: width, gutter: gutter, scale: scale)
+        let height = max(frames.map(\.maxY).max() ?? 1, 1)
+        return NSCollectionLayoutGroup.custom(
+            layoutSize: NSCollectionLayoutSize(widthDimension: .absolute(width), heightDimension: .absolute(height))
+        ) { _ in frames.map { NSCollectionLayoutGroupCustomItem(frame: $0) } }
+    }
+
+    static func waterfallFrames(ratios: [CGFloat], columns: Int, width: CGFloat, gutter: CGFloat, scale: CGFloat = 1) -> [CGRect] {
+        let count = max(columns, 1)
+        let columnWidth = max((width - gutter * CGFloat(count - 1)) / CGFloat(count), 1)
+        var heights = Array(repeating: CGFloat(0), count: count)
+        return ratios.map { ratio in
+            let column = heights.indices.min { heights[$0] < heights[$1] } ?? 0
+            let itemHeight = columnWidth / max(ratio, 0.01) + waterfallTextHeight * scale
+            let frame = CGRect(x: CGFloat(column) * (columnWidth + gutter), y: heights[column], width: columnWidth, height: itemHeight)
+            heights[column] += itemHeight + gutter * 1.5
+            return frame
+        }
+    }
+
+    /// MyLive's cards on an iPad are a third smaller than its video cards, or more (#1579).
+    static func liveGridColumns(width: CGFloat) -> Int {
+        width >= 960 ? 5 : (width >= 700 ? 4 : (width >= 500 ? 3 : 2))
+    }
+
+    /// How a mode's browse page is composed, from what the mode serves and how it lays out.
+    enum BrowseStyle: Equatable {
+        case hongguo, liveHub, shortVideo, landscape, poster, waterfall, feed, timeline, books, audio
+
+        static func of(_ mode: ModeID, firstAspect: MediaAspect?) -> BrowseStyle {
+            // 红果 and 聚合直播 keep their own pages (compact rows, multi-room grid).
+            if mode == .hongguo { return .hongguo }
+            if mode == .live { return .liveHub }
+            if mode.isTimelineLayout { return .timeline }
+            if mode.isWaterfallLayout { return .waterfall }
+            if mode.isFeedLayout { return .feed }
+            switch mode.content {
+            case .shortVideo: return .shortVideo
+            case .reader: return .books
+            case .feed: return .feed
+            case .audio: return .audio
+            case .drama, .comic: return .poster
+            case .video: return mode.group == .videoCommunity || firstAspect == .landscape ? .landscape : .poster
+            }
+        }
+    }
+
+    /// What the feed area says when it has no cards to show, or below the cards while the next page loads.
+    fileprivate enum BrowseStatus {
+        case loading
+        case loadingMore
+        case empty(String)
+        /// MyLive's followed rooms are empty or offline: how to add one (#1111).
+        case noLiveRooms
+        /// A comic plugin with `.comicSources` has no cards yet: prompt to open 漫源管理.
+        case noComicSources(String)
+        /// A plugin with `.settings` has no cards yet: prompt to open 插件设置.
+        case noPluginSettings(String)
+        case failed(message: String, action: CoreErrorAction)
+    }
+
+    private enum DiskRow {
+        case up(title: String)
+        case disk(MediaCard)
+        case entry(DiskEntryItem)
+    }
+
+    /// One page sequence of a channel under one filter.
+    private struct FeedKey: Hashable {
+        let mode: ModeID
+        let channelId: String
+        let filter: [String: String]
+    }
+
+    private struct GridPosition {
+        let offset: CGFloat
+        var anchor: (id: String, distance: CGFloat)?
+    }
+
+    private struct FeedState {
+        var gridPosition: GridPosition?
+        var videoPosition: (id: String, seconds: Int)?
+        var hero: MediaCard?
+        var shelves: [MediaShelf] = []
+        var items: [MediaCard] = []
+        /// How many cards the first page brought: what a Top 10 rail is decided on, so loading
+        /// more never makes one appear over the grid.
+        var firstPageCount = 0
+        var filters: [FilterGroupItem] = []
+        var nextCursor = ""
+        var hasMore = false
+        var isLoading = false
+        var error: (any Error)?
+
+        func snapshot(for key: FeedKey) -> FeedSnapshot {
+            FeedSnapshot(mode: key.mode, channelId: key.channelId, hero: hero, filterChips: [], shelves: shelves, gridItems: items)
+        }
+    }
+
+    /// A cloud drive folder being browsed in MyTV's 网盘 channel.
+    private struct DiskLocation {
+        let sourceId: String
+        let name: String
+        let path: String
+        var entries: [DiskEntryItem] = []
+        var isLoading = true
+        var error: (any Error)?
+    }
+
+    private let store: AppStore
+    private let router: AppRouting
+
+    private var channels: [ChannelTab] = []
+    private var channelsError: (any Error)?
+    private var channelsTask: Task<Void, Never>?
+    private var sections: [BrowseSection] = []
+    /// One channel within a mode, used to preserve the last filter bar while a new filter page loads.
+    private struct ChannelFilterScope: Hashable {
+        let mode: ModeID
+        let channelId: String
+    }
+
+    /// The chosen value per filter group key; reset when the channel changes.
+    private var selectedFilter: [String: String] = [:]
+    /// The filter rows past the first are open; reset with `selectedFilter`.
+    private var filtersExpanded = false
+    private var lastFiltersByChannel: [ChannelFilterScope: [FilterGroupItem]] = [:]
+    /// 跳过广告带货 and 屏蔽关键词 as the lists here have them applied.
+    private var adRules = DouyinAdRules()
+    /// 小红书's 发现 size as its cards here are laid out.
+    private var xhsBrowsePercent: Int
+    private var feedStates: [FeedKey: FeedState] = [:]
+    private var displayedGridKey: FeedKey?
+    private var douyinFilters: [String: [String: String]] = [:]
+    private var feedTasks: [FeedKey: Task<Void, Never>] = [:]
+    private var enabledComicSourcesByMode: [ModeID: [ComicSourceMetaData]] = [:]
+    private var activeComicSourceByMode: [ModeID: String] = [:]
+    private var comicSourcesTask: Task<Void, Never>?
+    private var diskStack: [DiskLocation] = []
+    private var diskTask: Task<Void, Never>?
+    private var renderedMode: ModeID?
+    private var renderedChannelId: String?
+    private var isViewVisible = false
+    private var needsLibraryRefreshOnAppear = false
+    private var lastImmersiveTopWidth: CGFloat = 0
+    /// Modes whose compact resume strip the user dismissed for this session.
+    private var dismissedResumeModes: Set<ModeID> = []
+
+    // Scroll-driven Apple TV browse top bar state (0 = transparent over full-bleed Hero, 1 = frosted canvas)
+    private var headerSolidProgress: CGFloat = 0
+    private var lastAppliedStatusBarLight = true
+
+    // Presentation B: Unified transparent-to-frosted floating browse header
+    private let browseHeaderView = UIView()
+    private let browseHeaderTopScrim = TopGradientScrimView()
+    private let browseHeaderBlurView = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterial))
+    private let browseHeaderCanvasTint = UIView()
+    private let browseHeaderHairline = UIView()
+    private let browseTopRow = UIView()
+    private let browseModePill = FloatingModePillButton()
+    private let browseSidebarButton = FloatingHeaderActionButton()
+    private let browseRightActionsStack = UIStackView()
+    private let browseComicSourceButton = FloatingHeaderActionButton()
+    private let browseQuickActionButton = FloatingHeaderActionButton()
+    private let browseSearchButton = FloatingHeaderActionButton()
+    private var channelCollectionView: UICollectionView!
+
+    private var collectionView: UICollectionView!
+    private let refreshControl = UIRefreshControl()
+    private let bottomTabVeilView = BottomTabVeilView()
+
+    // Presentation A: Immersive full-screen swipe mode chrome & embedded child
+    private let immersiveContainerView = UIView()
+    /// Covers the swipe area while its first page loads or after it failed.
+    private let immersiveStatusView = BrowseStatusView()
+    private var embeddedSwipeVC: ShortFeedViewController?
+    private var embeddedPageIndexByKey: [FeedKey: Int] = [:]
+    private var embeddedKey: FeedKey?
+    private var embeddedLeadingItemKey: String?
+    private var pendingEmbeddedResetKey: FeedKey?
+    private var isEmbeddedCleanScreen = false
+    private let immersiveTopScrim = TopGradientScrimView()
+    private let immersiveTopBar = UIView()
+    private let immersiveModePill = ImmersiveModePillButton()
+    private let immersiveSidebarButton = UIButton(type: .system)
+    private var immersiveChannelCollectionView: UICollectionView!
+    private let immersiveSearchButton = UIButton(type: .system)
+    private var cachedInbox: DouyinDMInboxViewController?
+    private var inbox: DouyinDMInboxViewController? {
+        cachedInbox?.parent === self ? cachedInbox : nil
+    }
+    /// 抖音 private messages that came since the inbox was last looked at.
+    private var dmUnread = 0 {
+        didSet {
+            guard dmUnread != oldValue else { return }
+            guard let index = channels.firstIndex(where: { $0.kind == .inbox }) else { return }
+            for strip in [channelCollectionView, immersiveChannelCollectionView] {
+                let cell = strip?.cellForItem(at: IndexPath(item: index, section: 0)) as? ChannelTabCell
+                cell?.setUnread(dmUnread)
+                if (oldValue == 0) != (dmUnread == 0) { strip?.collectionViewLayout.invalidateLayout() }
+            }
+        }
+    }
+    private var dmUnreadTask: Task<Void, Never>?
+
+    static let channelTabDoubleTapInterval: TimeInterval = 0.40
+
+    enum ChannelTabTapAction: Equatable {
+        case switched
+        case armedDoubleTap
+        case refreshed
+    }
+
+    private struct SelectedChannelTap {
+        let mode: ModeID
+        let channelId: String
+        let timestamp: TimeInterval
+    }
+
+    private var lastSelectedChannelTap: SelectedChannelTap?
+    private(set) var feedResetLoadCount = 0
+
+    var immersiveChannelBar: UICollectionView { immersiveChannelCollectionView }
+    var browseChannelBar: UICollectionView { channelCollectionView }
+    var browseModePillTitle: String? { browseModePill.titleText }
+    var immersiveModePillTitle: String? { immersiveModePill.titleText }
+    var isImmersiveChromeVisible: Bool { !immersiveContainerView.isHidden && browseHeaderView.isHidden }
+
+    // Horizontal browse channel-switch swipe gestures (disabled on orthogonal shelves)
+    private var channelSwipeLeftGesture: UISwipeGestureRecognizer!
+    private var channelSwipeRightGesture: UISwipeGestureRecognizer!
+
+    private var activeChannel: ChannelTab? {
+        let activeId = store.activeChannelId(for: store.activeMode, among: channels)
+        return channels.first(where: { $0.id == activeId }) ?? channels.first
+    }
+
+    private var isShowingImmersiveSwipe: Bool {
+        activeChannel?.kind.isImmersiveSwipe ?? (store.activeMode.isVerticalFeed || store.activeMode.content == .drama)
+    }
+
+    private var hasCinematicHero: Bool {
+        guard case .cinematicHero(let items) = sections.first else { return false }
+        return !items.isEmpty
+    }
+
+    private var mainShell: MainShellController? {
+        var current: UIViewController? = parent
+        while let candidate = current {
+            if let shell = candidate as? MainShellController {
+                return shell
+            }
+            current = candidate.parent
+        }
+        return view.window?.rootViewController as? MainShellController
+    }
+
+    override var preferredStatusBarStyle: UIStatusBarStyle {
+        if isShowingImmersiveSwipe {
+            return .lightContent
+        }
+        if hasCinematicHero && headerSolidProgress < 0.55 {
+            return .lightContent
+        }
+        return .default
+    }
+
+    init(store: AppStore, router: AppRouting) {
+        self.store = store
+        self.router = router
+        xhsBrowsePercent = store.settings.xhsBrowsePercent
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = store.opensImmersive(for: store.activeMode) ? .black : Theme.canvas
+        navigationItem.largeTitleDisplayMode = .never
+
+        setupFeedCollectionView()
+        setupBottomTabVeil()
+        setupFloatingBrowseHeader()
+        setupImmersiveSwipeChrome()
+        refreshShellButtons()
+        reloadForActiveMode(scrollToTop: false)
+
+        observeUserInterfaceStyleChange { vc in
+            vc.updateBrowseHeaderActions()
+            vc.updateBrowseHeaderAppearance(progress: vc.headerSolidProgress, force: true)
+            vc.bottomTabVeilView.updateColors()
+        }
+        observeHorizontalSizeClassChange { vc in
+            vc.updateBottomTabVeilVisibility()
+        }
+
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleModeDidChange),
+            name: .myDouyinModeDidChange,
+            object: store
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleSettingsDidChange),
+            name: .myDouyinSettingsDidChange,
+            object: store
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleAudioDidChange),
+            name: .myDouyinAudioDidChange,
+            object: store
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleLibraryDidChange),
+            name: .myDouyinLibraryDidChange,
+            object: store
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleAuthDidChange),
+            name: .myDouyinAuthDidChange,
+            object: store
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(refreshDMUnread),
+            name: .myDouyinWillEnterForeground,
+            object: store
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleHongguoDidSync),
+            name: .myDouyinHongguoDidSync,
+            object: store
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleLiveFollowsDidChange),
+            name: .myDouyinLiveFollowsDidChange,
+            object: store
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleComicSourcesDidChange),
+            name: .myDouyinComicSourcesDidChange,
+            object: store
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handlePluginSettingsDidChange),
+            name: .myDouyinPluginSettingsDidChange,
+            object: store
+        )
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        isViewVisible = true
+        syncWithStoreIfNeeded(animated: animated)
+        if needsLibraryRefreshOnAppear {
+            needsLibraryRefreshOnAppear = false
+            if !isShowingImmersiveSwipe {
+                reloadFeedContent(scrollToTop: false)
+            }
+        } else {
+            refreshVisibleHeroCollectionStates()
+        }
+        if let key = currentFeedKey, Self.isHongguoTrack(key), feedStates[key]?.items.contains(where: { !$0.updateText.isEmpty }) == true {
+            loadFeed(key, reset: true) // a drama opened since has no update left to show (#1578)
+        }
+        syncPresentationChrome(animated: animated)
+        refreshBottomOverlayInset()
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        syncPresentationChrome(animated: false)
+        updateCollectionViewInsets()
+        refreshBottomOverlayInset()
+        refreshDMUnread()
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        isViewVisible = false
+        mainShell?.setCleanScreenChromeHidden(false, animated: false)
+        mainShell?.setImmersiveDarkChrome(false)
+        if let nav = navigationController, nav.topViewController !== self {
+            nav.syncNavigationBarHiddenForTopViewController(animated: animated)
+        }
+    }
+
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        updateCollectionViewInsets()
+        refreshBottomOverlayInset()
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let topWidth = immersiveChannelCollectionView.bounds.width
+        if topWidth > 0 && abs(topWidth - lastImmersiveTopWidth) > 0.5 {
+            lastImmersiveTopWidth = topWidth
+            immersiveChannelCollectionView.collectionViewLayout.invalidateLayout()
+        }
+        updateCollectionViewInsets()
+        refreshBottomOverlayInset()
+        updateEdgeFade(channelCollectionView)
+        updateEdgeFade(immersiveChannelCollectionView)
+    }
+
+    /// Fades a tab strip's edge where titles run on past it, so a cut title reads as "more this way".
+    private func updateEdgeFade(_ strip: UICollectionView) {
+        let mask: CAGradientLayer
+        if let existing = strip.layer.mask as? CAGradientLayer {
+            mask = existing
+        } else {
+            mask = CAGradientLayer()
+            mask.startPoint = CGPoint(x: 0, y: 0.5)
+            mask.endPoint = CGPoint(x: 1, y: 0.5)
+            strip.layer.mask = mask
+        }
+        let width = max(strip.bounds.width, 1)
+        let fade = min(18 / width, 0.25)
+        let clippedLeft = strip.contentOffset.x > 1
+        let clippedRight = strip.contentOffset.x + width < strip.contentSize.width - 1
+        let solid = UIColor.black.cgColor
+        mask.colors = [clippedLeft ? UIColor.clear.cgColor : solid, solid, solid, clippedRight ? UIColor.clear.cgColor : solid]
+        mask.locations = [0, NSNumber(value: fade), NSNumber(value: 1 - fade), 1]
+        // The mask lives in the scroll view's bounds, which move as it scrolls.
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        mask.frame = strip.bounds
+        CATransaction.commit()
+    }
+
+    /// Synchronizes active mode/channel from `AppStore` when switched externally (e.g. shortcuts / deep links).
+    func syncWithStoreIfNeeded(animated: Bool = false) {
+        let currentMode = store.activeMode
+        let currentChannelId = store.activeChannelId(for: currentMode, among: channels)
+        if renderedMode != currentMode || renderedChannelId != currentChannelId {
+            reloadForActiveMode(scrollToTop: false)
+        } else {
+            syncPresentationChrome(animated: animated)
+        }
+    }
+
+    private var embeddedBottomOverlayClearance: CGFloat {
+        mainShell?.compactTabBarClearance ?? 0
+    }
+
+    /// Updates the embedded swipe stream's bottom overlay clearance (Tab Bar / Mini Audio Bar).
+    func refreshBottomOverlayInset() {
+        if let swipeVC = embeddedSwipeVC {
+            let clearance = embeddedBottomOverlayClearance
+            if abs(swipeVC.bottomOverlayInset - clearance) > 0.5 {
+                swipeVC.bottomOverlayInset = clearance
+            }
+        }
+        updateCollectionViewInsets()
+    }
+
+    /// Called by `MainShellController` when the user taps the already-selected Discover tab:
+    /// refreshes at index 0 or scrolls back to the first item in embedded swipe feeds, and scrolls
+    /// to top or refreshes in browse grids.
+    func scrollToTopOrRefreshActiveFeed() {
+        guard isViewLoaded else { return }
+        if let inbox { return inbox.refreshFromTop() }
+        if isShowingImmersiveSwipe {
+            guard let swipeVC = embeddedSwipeVC else {
+                if let key = currentFeedKey {
+                    pendingEmbeddedResetKey = key
+                    loadFeed(key, reset: true)
+                }
+                return
+            }
+            if swipeVC.currentPageIndex == 0 {
+                if let key = currentFeedKey {
+                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                    pendingEmbeddedResetKey = key
+                    swipeVC.beginPullToRefreshVisual()
+                    loadFeed(key, reset: true)
+                }
+            } else {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                swipeVC.scrollToPage(0, animated: true)
+            }
+        } else {
+            let topOffsetY = -collectionView.contentInset.top
+            if collectionView.contentOffset.y > topOffsetY + 20 {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                collectionView.setContentOffset(CGPoint(x: 0, y: topOffsetY), animated: true)
+            } else {
+                if !refreshControl.isRefreshing {
+                    refreshControl.beginRefreshing()
+                    let refreshOffset = CGPoint(x: 0, y: topOffsetY - refreshControl.bounds.height)
+                    collectionView.setContentOffset(refreshOffset, animated: true)
+                }
+                handlePullToRefresh()
+            }
+        }
+    }
+
+    // MARK: - Presentation B: Floating Transparent-to-Frosted Top Bar
+
+    private func setupFloatingBrowseHeader() {
+        browseHeaderView.backgroundColor = .clear
+        browseHeaderView.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(browseHeaderView)
+
+        browseHeaderTopScrim.isUserInteractionEnabled = false
+        browseHeaderTopScrim.translatesAutoresizingMaskIntoConstraints = false
+        browseHeaderView.addSubview(browseHeaderTopScrim)
+
+        browseHeaderBlurView.alpha = 0
+        browseHeaderBlurView.isUserInteractionEnabled = false
+        browseHeaderBlurView.translatesAutoresizingMaskIntoConstraints = false
+        browseHeaderView.addSubview(browseHeaderBlurView)
+
+        browseHeaderCanvasTint.backgroundColor = Theme.LiquidGlass.tintedSurface
+        browseHeaderCanvasTint.alpha = 0
+        browseHeaderCanvasTint.isUserInteractionEnabled = false
+        browseHeaderCanvasTint.translatesAutoresizingMaskIntoConstraints = false
+        browseHeaderView.addSubview(browseHeaderCanvasTint)
+
+        browseHeaderHairline.backgroundColor = Theme.hairline
+        browseHeaderHairline.alpha = 0
+        browseHeaderHairline.isUserInteractionEnabled = false
+        browseHeaderHairline.translatesAutoresizingMaskIntoConstraints = false
+        browseHeaderView.addSubview(browseHeaderHairline)
+
+        browseTopRow.backgroundColor = .clear
+        browseTopRow.translatesAutoresizingMaskIntoConstraints = false
+        browseHeaderView.addSubview(browseTopRow)
+
+        browseModePill.addTarget(self, action: #selector(didTapModeSwitcher), for: .touchUpInside)
+        browseModePill.setContentHuggingPriority(.required, for: .horizontal)
+        browseModePill.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+        browseModePill.translatesAutoresizingMaskIntoConstraints = false
+
+        browseSidebarButton.configure(symbolName: "sidebar.left", title: nil)
+        browseSidebarButton.accessibilityLabel = "显示侧边栏"
+        browseSidebarButton.addTarget(self, action: #selector(didTapShowSidebar), for: .touchUpInside)
+        browseSidebarButton.enablePadPointerInteraction(style: .highlight)
+
+        let browseLeadingStack = UIStackView(arrangedSubviews: [browseSidebarButton, browseModePill])
+        browseLeadingStack.axis = .horizontal
+        browseLeadingStack.alignment = .center
+        browseLeadingStack.spacing = 8
+        browseLeadingStack.translatesAutoresizingMaskIntoConstraints = false
+        browseTopRow.addSubview(browseLeadingStack)
+
+        browseComicSourceButton.addTarget(self, action: #selector(didTapCycleComicSource), for: .touchUpInside)
+        browseComicSourceButton.enablePadPointerInteraction(style: .highlight)
+        browseComicSourceButton.accessibilityIdentifier = "browse.comicSourceSwitcher"
+        browseComicSourceButton.isHidden = true
+        browseComicSourceButton.menuProvider = { [weak self] in
+            self?.makeComicSourceMenu()
+        }
+
+        browseQuickActionButton.addTarget(self, action: #selector(didTapModeQuickAction), for: .touchUpInside)
+        browseQuickActionButton.enablePadPointerInteraction(style: .highlight)
+        browseSearchButton.addTarget(self, action: #selector(didTapSearch), for: .touchUpInside)
+        browseSearchButton.enablePadPointerInteraction(style: .highlight)
+        browseModePill.enablePadPointerInteraction(style: .highlight)
+
+        browseSearchButton.configure(symbolName: "magnifyingglass", title: nil)
+        browseSearchButton.accessibilityLabel = "搜索"
+
+        browseRightActionsStack.axis = .horizontal
+        browseRightActionsStack.alignment = .center
+        browseRightActionsStack.spacing = 8
+        browseRightActionsStack.addArrangedSubview(browseComicSourceButton)
+        browseRightActionsStack.addArrangedSubview(browseQuickActionButton)
+        browseRightActionsStack.addArrangedSubview(browseSearchButton)
+        browseRightActionsStack.setContentHuggingPriority(.required, for: .horizontal)
+        browseRightActionsStack.setContentCompressionResistancePriority(.required, for: .horizontal)
+        browseRightActionsStack.translatesAutoresizingMaskIntoConstraints = false
+        browseTopRow.addSubview(browseRightActionsStack)
+
+        let channelLayout = UICollectionViewFlowLayout()
+        channelLayout.scrollDirection = .horizontal
+        channelLayout.minimumInteritemSpacing = 12
+        channelLayout.minimumLineSpacing = 12
+
+        channelCollectionView = UICollectionView(frame: .zero, collectionViewLayout: channelLayout)
+        channelCollectionView.backgroundColor = .clear
+        channelCollectionView.showsHorizontalScrollIndicator = false
+        channelCollectionView.dataSource = self
+        channelCollectionView.delegate = self
+        channelCollectionView.register(ChannelTabCell.self, forCellWithReuseIdentifier: ChannelTabCell.reuseId)
+        channelCollectionView.translatesAutoresizingMaskIntoConstraints = false
+        browseHeaderView.addSubview(channelCollectionView)
+
+        let scale = max(traitCollection.displayScale, 2.0)
+
+        NSLayoutConstraint.activate([
+            browseHeaderView.topAnchor.constraint(equalTo: view.topAnchor),
+            browseHeaderView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            browseHeaderView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+
+            browseHeaderTopScrim.topAnchor.constraint(equalTo: browseHeaderView.topAnchor),
+            browseHeaderTopScrim.leadingAnchor.constraint(equalTo: browseHeaderView.leadingAnchor),
+            browseHeaderTopScrim.trailingAnchor.constraint(equalTo: browseHeaderView.trailingAnchor),
+            browseHeaderTopScrim.bottomAnchor.constraint(equalTo: browseHeaderView.bottomAnchor, constant: 28),
+
+            browseHeaderBlurView.topAnchor.constraint(equalTo: browseHeaderView.topAnchor),
+            browseHeaderBlurView.leadingAnchor.constraint(equalTo: browseHeaderView.leadingAnchor),
+            browseHeaderBlurView.trailingAnchor.constraint(equalTo: browseHeaderView.trailingAnchor),
+            browseHeaderBlurView.bottomAnchor.constraint(equalTo: browseHeaderView.bottomAnchor),
+
+            browseHeaderCanvasTint.topAnchor.constraint(equalTo: browseHeaderView.topAnchor),
+            browseHeaderCanvasTint.leadingAnchor.constraint(equalTo: browseHeaderView.leadingAnchor),
+            browseHeaderCanvasTint.trailingAnchor.constraint(equalTo: browseHeaderView.trailingAnchor),
+            browseHeaderCanvasTint.bottomAnchor.constraint(equalTo: browseHeaderView.bottomAnchor),
+
+            browseTopRow.topAnchor.constraint(equalTo: browseHeaderView.safeAreaLayoutGuide.topAnchor),
+            browseTopRow.leadingAnchor.constraint(equalTo: browseHeaderView.safeAreaLayoutGuide.leadingAnchor, constant: Theme.Space.lg),
+            browseTopRow.trailingAnchor.constraint(equalTo: browseHeaderView.safeAreaLayoutGuide.trailingAnchor, constant: -Theme.Space.lg),
+            browseTopRow.heightAnchor.constraint(equalToConstant: 44),
+
+            browseTopRow.bottomAnchor.constraint(equalTo: browseHeaderView.bottomAnchor),
+
+            browseLeadingStack.leadingAnchor.constraint(equalTo: browseTopRow.leadingAnchor),
+            browseLeadingStack.centerYAnchor.constraint(equalTo: browseTopRow.centerYAnchor),
+
+            browseRightActionsStack.trailingAnchor.constraint(equalTo: browseTopRow.trailingAnchor),
+            browseRightActionsStack.centerYAnchor.constraint(equalTo: browseTopRow.centerYAnchor),
+
+            // One row, as on the swipe feed: mode, its tabs, then the actions.
+            channelCollectionView.leadingAnchor.constraint(equalTo: browseLeadingStack.trailingAnchor, constant: 8),
+            channelCollectionView.trailingAnchor.constraint(equalTo: browseRightActionsStack.leadingAnchor, constant: -4),
+            channelCollectionView.topAnchor.constraint(equalTo: browseTopRow.topAnchor),
+            channelCollectionView.bottomAnchor.constraint(equalTo: browseTopRow.bottomAnchor),
+
+            browseHeaderHairline.leadingAnchor.constraint(equalTo: browseHeaderView.leadingAnchor),
+            browseHeaderHairline.trailingAnchor.constraint(equalTo: browseHeaderView.trailingAnchor),
+            browseHeaderHairline.bottomAnchor.constraint(equalTo: browseHeaderView.bottomAnchor),
+            browseHeaderHairline.heightAnchor.constraint(equalToConstant: 1.0 / scale),
+        ])
+
+        updateBrowseHeaderActions()
+    }
+
+    private func setupBottomTabVeil() {
+        bottomTabVeilView.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(bottomTabVeilView)
+
+        NSLayoutConstraint.activate([
+            bottomTabVeilView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            bottomTabVeilView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            bottomTabVeilView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            bottomTabVeilView.heightAnchor.constraint(equalToConstant: 104),
+        ])
+        updateBottomTabVeilVisibility()
+    }
+
+    private func updateBottomTabVeilVisibility() {
+        bottomTabVeilView.isHidden = isShowingImmersiveSwipe || traitCollection.horizontalSizeClass != .compact
+    }
+
+    private func updateBrowseHeaderActions() {
+        let mode = store.activeMode
+        switch mode {
+        case .live:
+            browseComicSourceButton.isHidden = true
+            browseQuickActionButton.isHidden = false
+            browseQuickActionButton.configure(symbolName: "plus", title: "添加")
+            browseQuickActionButton.accessibilityLabel = "添加主播或开启多宫格同播"
+        case .fanqie where activeChannel?.id == "shelf":
+            browseQuickActionButton.isHidden = false
+            browseQuickActionButton.configure(symbolName: "square.and.arrow.down", title: "导入本地书")
+            browseQuickActionButton.accessibilityLabel = "导入本地书"
+        default:
+            if mode.capabilities.contains(.comicSources) {
+                let enabled = enabledComicSources(for: mode)
+                let showQuickSwitcher = enabled.count > 1
+                browseComicSourceButton.isHidden = !showQuickSwitcher
+                if showQuickSwitcher {
+                    let activeKey = resolvedActiveComicSourceKey(for: mode, enabled: enabled)
+                    let activeIndex = enabled.firstIndex(where: { $0.key == activeKey }) ?? 0
+                    let activeSource = enabled[activeIndex]
+                    let displayName = activeSource.name.isEmpty ? activeSource.key : activeSource.name
+                    let maxW: CGFloat = traitCollection.horizontalSizeClass == .regular ? 128 : 84
+                    browseComicSourceButton.configure(
+                        symbolName: "arrow.triangle.2.circlepath",
+                        title: displayName,
+                        maxTitleWidth: maxW
+                    )
+                    browseComicSourceButton.accessibilityLabel = "切换漫源：\(displayName)（\(activeIndex + 1)/\(enabled.count)），单击切下一个，长按选全部"
+                }
+                browseQuickActionButton.isHidden = false
+                browseQuickActionButton.configure(
+                    symbolName: "puzzlepiece.extension",
+                    title: showQuickSwitcher ? nil : "漫源管理"
+                )
+                browseQuickActionButton.accessibilityLabel = "漫源管理"
+            } else if mode.supportsPluginSettings || store.activeMode.hasSettingsPage {
+                browseComicSourceButton.isHidden = true
+                browseQuickActionButton.isHidden = false
+                browseQuickActionButton.configure(symbolName: "gearshape.fill", title: nil)
+                browseQuickActionButton.accessibilityLabel = "插件设置"
+            } else {
+                browseComicSourceButton.isHidden = true
+                browseQuickActionButton.isHidden = true
+            }
+        }
+    }
+
+    private func syncBrowseHeaderWithScroll(force: Bool = false) {
+        guard !isShowingImmersiveSwipe else { return }
+        if !hasCinematicHero {
+            updateBrowseHeaderAppearance(progress: 1.0, force: force)
+            return
+        }
+        let offsetY = collectionView.contentOffset.y
+        let progress = min(max((offsetY - 110.0) / 100.0, 0.0), 1.0)
+        updateBrowseHeaderAppearance(progress: progress, force: force)
+    }
+
+    private func updateBrowseHeaderAppearance(progress: CGFloat, force: Bool = false) {
+        let clamped = min(max(progress, 0), 1)
+        if !force && abs(clamped - headerSolidProgress) < 0.005 {
+            return
+        }
+        headerSolidProgress = clamped
+
+        browseHeaderView.backgroundColor = .clear
+        browseHeaderTopScrim.alpha = 1.0 - clamped
+        browseHeaderBlurView.alpha = clamped
+        browseHeaderCanvasTint.alpha = clamped
+        browseHeaderHairline.alpha = clamped
+
+        browseModePill.updateOverlayProgress(clamped)
+        browseSidebarButton.updateOverlayProgress(clamped)
+        browseComicSourceButton.updateOverlayProgress(clamped)
+        browseQuickActionButton.updateOverlayProgress(clamped)
+        browseSearchButton.updateOverlayProgress(clamped)
+        refreshControl.tintColor = (hasCinematicHero && clamped < 0.5) ? .white : Theme.textSecondary
+
+        for cell in channelCollectionView.visibleCells {
+            if let tabCell = cell as? ChannelTabCell {
+                tabCell.updateOverlayProgress(clamped)
+            }
+        }
+
+        let wantsLightStatusBar = hasCinematicHero && clamped < 0.55
+        if force || wantsLightStatusBar != lastAppliedStatusBarLight {
+            lastAppliedStatusBarLight = wantsLightStatusBar
+            setNeedsStatusBarAppearanceUpdate()
+        }
+    }
+
+    private func updateCollectionViewInsets() {
+        guard collectionView != nil else { return }
+        let headerHeight = browseHeaderView.bounds.height > 0
+            ? browseHeaderView.bounds.height
+            : (view.safeAreaInsets.top + 44)
+
+        let topInset: CGFloat = hasCinematicHero ? 0 : headerHeight
+        let bottomInset = max(view.safeAreaInsets.bottom, mainShell?.compactTabBarClearance ?? 0) + 20
+        inbox?.additionalSafeAreaInsets.bottom = bottomInset - view.safeAreaInsets.bottom
+
+        if abs(collectionView.contentInset.top - topInset) > 0.5 || abs(collectionView.contentInset.bottom - bottomInset) > 0.5 {
+            let wasAtTop = collectionView.contentOffset.y <= -collectionView.contentInset.top + 1
+            collectionView.contentInset = UIEdgeInsets(top: topInset, left: 0, bottom: bottomInset, right: 0)
+            if wasAtTop && !hasCinematicHero {
+                collectionView.setContentOffset(CGPoint(x: 0, y: -topInset), animated: false)
+            }
+        }
+
+        collectionView.verticalScrollIndicatorInsets = UIEdgeInsets(
+            top: headerHeight,
+            left: 0,
+            bottom: bottomInset,
+            right: 0
+        )
+    }
+
+    // MARK: - Presentation A: Immersive Full-Screen Swipe Chrome
+
+    private func setupImmersiveSwipeChrome() {
+        immersiveContainerView.backgroundColor = .black
+        immersiveContainerView.isHidden = true
+        immersiveContainerView.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(immersiveContainerView)
+
+        immersiveStatusView.lightContent = true
+        immersiveStatusView.isHidden = true
+        immersiveStatusView.translatesAutoresizingMaskIntoConstraints = false
+        immersiveContainerView.addSubview(immersiveStatusView)
+        NSLayoutConstraint.activate([
+            immersiveStatusView.topAnchor.constraint(equalTo: immersiveContainerView.topAnchor),
+            immersiveStatusView.leadingAnchor.constraint(equalTo: immersiveContainerView.leadingAnchor),
+            immersiveStatusView.trailingAnchor.constraint(equalTo: immersiveContainerView.trailingAnchor),
+            immersiveStatusView.bottomAnchor.constraint(equalTo: immersiveContainerView.bottomAnchor),
+        ])
+
+        immersiveTopScrim.isHidden = true
+        immersiveTopScrim.isUserInteractionEnabled = false
+        immersiveTopScrim.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(immersiveTopScrim)
+
+        immersiveTopBar.backgroundColor = .clear
+        immersiveTopBar.isHidden = true
+        immersiveTopBar.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(immersiveTopBar)
+
+        immersiveModePill.addTarget(self, action: #selector(didTapModeSwitcher), for: .touchUpInside)
+        immersiveModePill.setContentHuggingPriority(.required, for: .horizontal)
+        immersiveModePill.setContentCompressionResistancePriority(.required, for: .horizontal)
+        immersiveModePill.translatesAutoresizingMaskIntoConstraints = false
+
+        immersiveSidebarButton.setImage(
+            UIImage(systemName: "sidebar.left", withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .semibold)),
+            for: .normal
+        )
+        immersiveSidebarButton.tintColor = .white
+        immersiveSidebarButton.accessibilityLabel = "显示侧边栏"
+        immersiveSidebarButton.layer.shadowColor = UIColor.black.cgColor
+        immersiveSidebarButton.layer.shadowOpacity = 0.45
+        immersiveSidebarButton.layer.shadowRadius = 3
+        immersiveSidebarButton.layer.shadowOffset = CGSize(width: 0, height: 1)
+        immersiveSidebarButton.addTarget(self, action: #selector(didTapShowSidebar), for: .touchUpInside)
+        immersiveSidebarButton.enablePadPointerInteraction(style: .highlight)
+        immersiveSidebarButton.widthAnchor.constraint(equalToConstant: 44).isActive = true
+        immersiveSidebarButton.heightAnchor.constraint(equalToConstant: 44).isActive = true
+
+        let immersiveLeadingStack = UIStackView(arrangedSubviews: [immersiveSidebarButton, immersiveModePill])
+        immersiveLeadingStack.axis = .horizontal
+        immersiveLeadingStack.alignment = .center
+        immersiveLeadingStack.spacing = 4
+        immersiveLeadingStack.translatesAutoresizingMaskIntoConstraints = false
+        immersiveTopBar.addSubview(immersiveLeadingStack)
+
+        let immersiveTabLayout = UICollectionViewFlowLayout()
+        immersiveTabLayout.scrollDirection = .horizontal
+        immersiveTabLayout.minimumInteritemSpacing = 12
+        immersiveTabLayout.minimumLineSpacing = 12
+
+        immersiveChannelCollectionView = UICollectionView(frame: .zero, collectionViewLayout: immersiveTabLayout)
+        immersiveChannelCollectionView.backgroundColor = .clear
+        immersiveChannelCollectionView.showsHorizontalScrollIndicator = false
+        immersiveChannelCollectionView.alwaysBounceHorizontal = false
+        immersiveChannelCollectionView.dataSource = self
+        immersiveChannelCollectionView.delegate = self
+        immersiveChannelCollectionView.register(ChannelTabCell.self, forCellWithReuseIdentifier: ChannelTabCell.reuseId)
+        immersiveChannelCollectionView.translatesAutoresizingMaskIntoConstraints = false
+        immersiveTopBar.addSubview(immersiveChannelCollectionView)
+
+        let searchCfg = UIImage.SymbolConfiguration(pointSize: 18, weight: .semibold)
+        immersiveSearchButton.setImage(UIImage(systemName: "magnifyingglass", withConfiguration: searchCfg), for: .normal)
+        immersiveSearchButton.tintColor = .white
+        immersiveSearchButton.layer.shadowColor = UIColor.black.cgColor
+        immersiveSearchButton.layer.shadowOpacity = 0.45
+        immersiveSearchButton.layer.shadowRadius = 3
+        immersiveSearchButton.layer.shadowOffset = CGSize(width: 0, height: 1)
+        immersiveSearchButton.widthAnchor.constraint(equalToConstant: 44).isActive = true
+        immersiveSearchButton.heightAnchor.constraint(equalToConstant: 44).isActive = true
+        immersiveSearchButton.accessibilityLabel = "搜索"
+        immersiveSearchButton.addTarget(self, action: #selector(didTapSearch), for: .touchUpInside)
+
+        let immersiveTrailingStack = UIStackView(arrangedSubviews: [immersiveSearchButton])
+        immersiveTrailingStack.translatesAutoresizingMaskIntoConstraints = false
+        immersiveTopBar.addSubview(immersiveTrailingStack)
+
+        NSLayoutConstraint.activate([
+            immersiveContainerView.topAnchor.constraint(equalTo: view.topAnchor),
+            immersiveContainerView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            immersiveContainerView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            immersiveContainerView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+
+            immersiveTopBar.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            immersiveTopBar.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 12),
+            immersiveTopBar.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -6),
+            immersiveTopBar.heightAnchor.constraint(equalToConstant: 44),
+
+            immersiveTopScrim.topAnchor.constraint(equalTo: view.topAnchor),
+            immersiveTopScrim.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            immersiveTopScrim.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            immersiveTopScrim.bottomAnchor.constraint(equalTo: immersiveTopBar.bottomAnchor, constant: 22),
+
+            immersiveLeadingStack.leadingAnchor.constraint(equalTo: immersiveTopBar.leadingAnchor),
+            immersiveLeadingStack.centerYAnchor.constraint(equalTo: immersiveTopBar.centerYAnchor),
+
+            immersiveTrailingStack.trailingAnchor.constraint(equalTo: immersiveTopBar.trailingAnchor),
+            immersiveTrailingStack.centerYAnchor.constraint(equalTo: immersiveTopBar.centerYAnchor),
+
+            immersiveChannelCollectionView.leadingAnchor.constraint(equalTo: immersiveLeadingStack.trailingAnchor, constant: 8),
+            immersiveChannelCollectionView.trailingAnchor.constraint(equalTo: immersiveTrailingStack.leadingAnchor, constant: -4),
+            immersiveChannelCollectionView.topAnchor.constraint(equalTo: immersiveTopBar.topAnchor),
+            immersiveChannelCollectionView.bottomAnchor.constraint(equalTo: immersiveTopBar.bottomAnchor),
+        ])
+    }
+
+    // MARK: - Main Feed Collection View
+
+    private func setupFeedCollectionView() {
+        let layout = UICollectionViewCompositionalLayout { [weak self] sectionIndex, environment in
+            guard let self, self.sections.indices.contains(sectionIndex) else {
+                return Self.fallbackSectionLayout()
+            }
+            return self.makeLayout(for: self.sections[sectionIndex], environment: environment)
+        }
+
+        collectionView = UICollectionView(frame: .zero, collectionViewLayout: layout)
+        collectionView.backgroundColor = Theme.canvas
+        collectionView.contentInsetAdjustmentBehavior = .never
+        collectionView.alwaysBounceVertical = true
+        collectionView.dataSource = self
+        collectionView.delegate = self
+        collectionView.prefetchDataSource = self
+
+        channelSwipeLeftGesture = UISwipeGestureRecognizer(target: self, action: #selector(handleBrowseChannelSwipe(_:)))
+        channelSwipeLeftGesture.direction = .left
+        channelSwipeLeftGesture.delegate = self
+        view.addGestureRecognizer(channelSwipeLeftGesture)
+
+        channelSwipeRightGesture = UISwipeGestureRecognizer(target: self, action: #selector(handleBrowseChannelSwipe(_:)))
+        channelSwipeRightGesture.direction = .right
+        channelSwipeRightGesture.delegate = self
+        view.addGestureRecognizer(channelSwipeRightGesture)
+
+        collectionView.register(CinematicHeroCell.self, forCellWithReuseIdentifier: CinematicHeroCell.reuseId)
+        collectionView.register(RankedPosterCardCell.self, forCellWithReuseIdentifier: RankedPosterCardCell.reuseId)
+        collectionView.register(HeroSpotlightCell.self, forCellWithReuseIdentifier: HeroSpotlightCell.reuseId)
+        collectionView.register(ShortVideoCardCell.self, forCellWithReuseIdentifier: ShortVideoCardCell.reuseId)
+        collectionView.register(DramaPosterCardCell.self, forCellWithReuseIdentifier: DramaPosterCardCell.reuseId)
+        collectionView.register(LandscapeVideoCardCell.self, forCellWithReuseIdentifier: LandscapeVideoCardCell.reuseId)
+        collectionView.register(LiveRoomCardCell.self, forCellWithReuseIdentifier: LiveRoomCardCell.reuseId)
+        collectionView.register(BookListRowCell.self, forCellWithReuseIdentifier: BookListRowCell.reuseId)
+        collectionView.register(ZhihuFeedCardCell.self, forCellWithReuseIdentifier: ZhihuFeedCardCell.reuseId)
+        collectionView.register(XTimelineTabSwitcherCell.self, forCellWithReuseIdentifier: XTimelineTabSwitcherCell.reuseId)
+        collectionView.register(XTimelinePostCell.self, forCellWithReuseIdentifier: XTimelinePostCell.reuseId)
+        collectionView.register(AudioRowCell.self, forCellWithReuseIdentifier: AudioRowCell.reuseId)
+        collectionView.register(HongguoCompactRowCell.self, forCellWithReuseIdentifier: HongguoCompactRowCell.reuseId)
+        collectionView.register(LiveRoomRowCell.self, forCellWithReuseIdentifier: LiveRoomRowCell.reuseId)
+        collectionView.register(FilterChipBarCell.self, forCellWithReuseIdentifier: FilterChipBarCell.reuseId)
+        collectionView.register(ContinueResumeStripCell.self, forCellWithReuseIdentifier: ContinueResumeStripCell.reuseId)
+        collectionView.register(BrowseStatusCell.self, forCellWithReuseIdentifier: BrowseStatusCell.reuseId)
+        collectionView.register(MultiLiveCalloutCell.self, forCellWithReuseIdentifier: MultiLiveCalloutCell.reuseId)
+        collectionView.register(BrowseSourceRowCell.self, forCellWithReuseIdentifier: BrowseSourceRowCell.reuseId)
+        collectionView.register(
+            ShelfSectionHeaderView.self,
+            forSupplementaryViewOfKind: UICollectionView.elementKindSectionHeader,
+            withReuseIdentifier: ShelfSectionHeaderView.reuseId
+        )
+
+        refreshControl.addTarget(self, action: #selector(handlePullToRefresh), for: .valueChanged)
+        collectionView.refreshControl = refreshControl
+
+        collectionView.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(collectionView)
+
+        NSLayoutConstraint.activate([
+            collectionView.topAnchor.constraint(equalTo: view.topAnchor),
+            collectionView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            collectionView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            collectionView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+        ])
+    }
+
+    private func makeLayout(
+        for section: BrowseSection,
+        environment: any NSCollectionLayoutEnvironment
+    ) -> NSCollectionLayoutSection {
+        let width = environment.container.effectiveContentSize.width
+        let horizontalInset = Theme.Space.lg
+
+        switch section {
+        case .cinematicHero:
+            // A banner, not a page: the header it sits under plus a 16:9-ish band, so the
+            // first row of the feed shows below it.
+            let heroHeight: CGFloat = width >= 700 ? 420 : min(360, max(300, width * 0.84))
+            let itemSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0), heightDimension: .absolute(heroHeight))
+            let item = NSCollectionLayoutItem(layoutSize: itemSize)
+            let group = NSCollectionLayoutGroup.horizontal(layoutSize: itemSize, subitems: [item])
+            let layoutSection = NSCollectionLayoutSection(group: group)
+            layoutSection.orthogonalScrollingBehavior = .groupPaging
+            layoutSection.interGroupSpacing = 0
+            layoutSection.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 0, bottom: 12, trailing: 0)
+            return layoutSection
+
+        case .filterBar:
+            let itemSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0), heightDimension: .absolute(40))
+            let item = NSCollectionLayoutItem(layoutSize: itemSize)
+            let group = NSCollectionLayoutGroup.horizontal(layoutSize: itemSize, subitems: [item])
+            let layoutSection = NSCollectionLayoutSection(group: group)
+            layoutSection.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 0, bottom: Theme.Space.md, trailing: 0)
+            return layoutSection
+
+        case .status(let status):
+            let height: CGFloat
+            if case .loadingMore = status { height = 56 } else { height = 220 }
+            let itemSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0), heightDimension: .absolute(height))
+            let item = NSCollectionLayoutItem(layoutSize: itemSize)
+            let group = NSCollectionLayoutGroup.horizontal(layoutSize: itemSize, subitems: [item])
+            let layoutSection = NSCollectionLayoutSection(group: group)
+            layoutSection.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: horizontalInset, bottom: Theme.Space.xxl, trailing: horizontalInset)
+            return layoutSection
+
+        case .multiLiveCallout:
+            let itemSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0), heightDimension: .absolute(54))
+            let item = NSCollectionLayoutItem(layoutSize: itemSize)
+            let group = NSCollectionLayoutGroup.horizontal(layoutSize: itemSize, subitems: [item])
+            let layoutSection = NSCollectionLayoutSection(group: group)
+            layoutSection.contentInsets = NSDirectionalEdgeInsets(top: Theme.Space.sm, leading: 0, bottom: Theme.Space.sm, trailing: 0)
+            return layoutSection
+
+        case .continueResume:
+            let itemSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0), heightDimension: .absolute(58))
+            let item = NSCollectionLayoutItem(layoutSize: itemSize)
+            let group = NSCollectionLayoutGroup.horizontal(layoutSize: itemSize, subitems: [item])
+            let layoutSection = NSCollectionLayoutSection(group: group)
+            layoutSection.contentInsets = NSDirectionalEdgeInsets(
+                top: 0,
+                leading: horizontalInset,
+                bottom: 14,
+                trailing: horizontalInset
+            )
+            return layoutSection
+
+        case .rankedTop10:
+            let itemWidth: CGFloat = width >= 600 ? 168 : 154
+            let itemSize = NSCollectionLayoutSize(widthDimension: .absolute(itemWidth), heightDimension: .estimated(216))
+            let item = NSCollectionLayoutItem(layoutSize: itemSize)
+            let group = NSCollectionLayoutGroup.horizontal(layoutSize: itemSize, subitems: [item])
+
+            let layoutSection = NSCollectionLayoutSection(group: group)
+            layoutSection.orthogonalScrollingBehavior = .continuousGroupLeadingBoundary
+            layoutSection.interGroupSpacing = Theme.Space.md
+            layoutSection.contentInsets = NSDirectionalEdgeInsets(
+                top: Theme.Space.sm,
+                leading: horizontalInset,
+                bottom: Theme.Space.xl,
+                trailing: horizontalInset
+            )
+            layoutSection.boundarySupplementaryItems = [makeSectionHeaderItem()]
+            return layoutSection
+
+        case .shelf(let shelf):
+            let itemWidth: CGFloat
+            let estHeight: CGFloat
+            switch shelf.aspect {
+            case .landscape:
+                itemWidth = width >= 600 ? 304 : min(268, width * 0.70)
+                estHeight = 216
+            case .square:
+                itemWidth = width >= 600 ? 156 : 138
+                estHeight = 194
+            default:
+                itemWidth = width >= 600 ? 148 : 128
+                estHeight = 236
+            }
+
+            let itemSize = NSCollectionLayoutSize(widthDimension: .absolute(itemWidth), heightDimension: .estimated(estHeight))
+            let item = NSCollectionLayoutItem(layoutSize: itemSize)
+            let group = NSCollectionLayoutGroup.horizontal(layoutSize: itemSize, subitems: [item])
+
+            let layoutSection = NSCollectionLayoutSection(group: group)
+            layoutSection.orthogonalScrollingBehavior = .continuousGroupLeadingBoundary
+            layoutSection.interGroupSpacing = Theme.Space.md
+            layoutSection.contentInsets = NSDirectionalEdgeInsets(
+                top: Theme.Space.sm,
+                leading: horizontalInset,
+                bottom: Theme.Space.xl,
+                trailing: horizontalInset
+            )
+            layoutSection.boundarySupplementaryItems = [makeSectionHeaderItem()]
+            return layoutSection
+
+        case .shortGrid(let title, _):
+            let columns = StageManagerBrowseLayout.posterColumns(for: width)
+            let itemSize = NSCollectionLayoutSize(
+                widthDimension: .fractionalWidth(1.0 / CGFloat(columns)),
+                heightDimension: .estimated(280)
+            )
+            let item = NSCollectionLayoutItem(layoutSize: itemSize)
+            let groupSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0), heightDimension: .estimated(280))
+            let group = NSCollectionLayoutGroup.horizontalCompat(layoutSize: groupSize, repeatingSubitem: item, count: columns)
+            group.interItemSpacing = .fixed(Theme.Space.md)
+
+            let layoutSection = NSCollectionLayoutSection(group: group)
+            layoutSection.interGroupSpacing = Theme.Space.lg
+            layoutSection.contentInsets = NSDirectionalEdgeInsets(
+                top: Theme.Space.sm,
+                leading: horizontalInset,
+                bottom: Theme.Space.xxl,
+                trailing: horizontalInset
+            )
+            if title != nil {
+                layoutSection.boundarySupplementaryItems = [makeSectionHeaderItem()]
+            }
+            return layoutSection
+
+        case .waterfall(let title, let items):
+            let scale = store.settings.browseScale(for: store.activeMode)
+            let gutter: CGFloat = 8
+            let group = Self.waterfallGroup(
+                ratios: items.map(\.coverRatio), columns: Self.waterfallColumns(width: width, scale: scale),
+                width: width - (gutter + 2) * 2, gutter: gutter, scale: scale
+            )
+            let layoutSection = NSCollectionLayoutSection(group: group)
+            layoutSection.contentInsets = NSDirectionalEdgeInsets(
+                top: Theme.Space.sm,
+                leading: gutter + 2,
+                bottom: Theme.Space.xxl,
+                trailing: gutter + 2
+            )
+            if title != nil {
+                layoutSection.boundarySupplementaryItems = [makeSectionHeaderItem()]
+            }
+            return layoutSection
+
+        case .feedList:
+            let itemSize = NSCollectionLayoutSize(
+                widthDimension: .fractionalWidth(1.0),
+                heightDimension: .estimated(176)
+            )
+            let item = NSCollectionLayoutItem(layoutSize: itemSize)
+            let group = NSCollectionLayoutGroup.horizontal(layoutSize: itemSize, subitems: [item])
+            let layoutSection = NSCollectionLayoutSection(group: group)
+            layoutSection.interGroupSpacing = 0
+            let sideInset: CGFloat = width >= 760 ? max(Theme.Space.lg, (width - 720) / 2) : 0
+            layoutSection.contentInsets = NSDirectionalEdgeInsets(
+                top: 0,
+                leading: sideInset,
+                bottom: Theme.Space.xxl,
+                trailing: sideInset
+            )
+            return layoutSection
+
+        case .timelineTabs:
+            let itemSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0), heightDimension: .absolute(44))
+            let item = NSCollectionLayoutItem(layoutSize: itemSize)
+            let group = NSCollectionLayoutGroup.horizontal(layoutSize: itemSize, subitems: [item])
+            let layoutSection = NSCollectionLayoutSection(group: group)
+            let sideInset: CGFloat = width >= 760 ? max(Theme.Space.lg, (width - 640) / 2) : 0
+            layoutSection.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: sideInset, bottom: 0, trailing: sideInset)
+            return layoutSection
+
+        case .timelineList:
+            let itemSize = NSCollectionLayoutSize(
+                widthDimension: .fractionalWidth(1.0),
+                heightDimension: .estimated(240)
+            )
+            let item = NSCollectionLayoutItem(layoutSize: itemSize)
+            let group = NSCollectionLayoutGroup.horizontal(layoutSize: itemSize, subitems: [item])
+            let layoutSection = NSCollectionLayoutSection(group: group)
+            layoutSection.interGroupSpacing = 0
+            let sideInset: CGFloat = width >= 760 ? max(Theme.Space.lg, (width - 640) / 2) : 0
+            layoutSection.contentInsets = NSDirectionalEdgeInsets(
+                top: 0,
+                leading: sideInset,
+                bottom: Theme.Space.xxl,
+                trailing: sideInset
+            )
+            return layoutSection
+
+        case .posterGrid(let title, _, _):
+            let columns = width >= 1160 ? 6 : (width >= 860 ? 5 : (width >= 580 ? 4 : 3))
+            let itemSize = NSCollectionLayoutSize(
+                widthDimension: .fractionalWidth(1.0 / CGFloat(columns)),
+                heightDimension: .estimated(210)
+            )
+            let item = NSCollectionLayoutItem(layoutSize: itemSize)
+            let groupSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0), heightDimension: .estimated(210))
+            let group = NSCollectionLayoutGroup.horizontalCompat(layoutSize: groupSize, repeatingSubitem: item, count: columns)
+            group.interItemSpacing = .fixed(10)
+
+            let layoutSection = NSCollectionLayoutSection(group: group)
+            layoutSection.interGroupSpacing = Theme.Space.lg
+            layoutSection.contentInsets = NSDirectionalEdgeInsets(
+                top: Theme.Space.sm,
+                leading: horizontalInset,
+                bottom: Theme.Space.xxl,
+                trailing: horizontalInset
+            )
+            if title != nil {
+                layoutSection.boundarySupplementaryItems = [makeSectionHeaderItem()]
+            }
+            return layoutSection
+
+        case .hongguoCompactRows(let title, _), .liveRows(let title, _):
+            let columns = width >= 1120 ? 3 : (width >= 720 ? 2 : 1)
+            let itemSize = NSCollectionLayoutSize(
+                widthDimension: .fractionalWidth(1.0 / CGFloat(columns)),
+                heightDimension: .estimated(96)
+            )
+            let item = NSCollectionLayoutItem(layoutSize: itemSize)
+            let groupSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0), heightDimension: .estimated(96))
+            let group = NSCollectionLayoutGroup.horizontalCompat(layoutSize: groupSize, repeatingSubitem: item, count: columns)
+            group.interItemSpacing = .fixed(Theme.Space.md)
+
+            let layoutSection = NSCollectionLayoutSection(group: group)
+            layoutSection.interGroupSpacing = 10
+            layoutSection.contentInsets = NSDirectionalEdgeInsets(
+                top: Theme.Space.sm,
+                leading: horizontalInset,
+                bottom: Theme.Space.xxl,
+                trailing: horizontalInset
+            )
+            if title != nil {
+                layoutSection.boundarySupplementaryItems = [makeSectionHeaderItem()]
+            }
+            return layoutSection
+
+        case .landscapeGrid(let title, _), .liveGrid(let title, _):
+            // Bilibili-app density: narrow gutters so the columns of video get the width; MyLive uses smaller iPad cards (#1579).
+            let columns = store.activeMode == .live ? Self.liveGridColumns(width: width) : StageManagerBrowseLayout.landscapeColumns(for: width)
+            let gutter: CGFloat = 8
+            let itemSize = NSCollectionLayoutSize(
+                widthDimension: .fractionalWidth(1.0 / CGFloat(columns)),
+                heightDimension: .estimated(200)
+            )
+            let item = NSCollectionLayoutItem(layoutSize: itemSize)
+            let groupSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0), heightDimension: .estimated(200))
+            let group = NSCollectionLayoutGroup.horizontalCompat(layoutSize: groupSize, repeatingSubitem: item, count: columns)
+            group.interItemSpacing = .fixed(gutter)
+
+            let layoutSection = NSCollectionLayoutSection(group: group)
+            layoutSection.interGroupSpacing = gutter
+            layoutSection.contentInsets = NSDirectionalEdgeInsets(
+                top: Theme.Space.sm,
+                leading: gutter + 2,
+                bottom: Theme.Space.xxl,
+                trailing: gutter + 2
+            )
+            if title != nil {
+                layoutSection.boundarySupplementaryItems = [makeSectionHeaderItem()]
+            }
+            return layoutSection
+
+        case .bookRows(let title, _):
+            let columns = width >= 1120 ? 3 : (width >= 720 ? 2 : 1)
+            let itemSize = NSCollectionLayoutSize(
+                widthDimension: .fractionalWidth(1.0 / CGFloat(columns)),
+                heightDimension: .estimated(122)
+            )
+            let item = NSCollectionLayoutItem(layoutSize: itemSize)
+            let groupSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0), heightDimension: .estimated(122))
+            let group = NSCollectionLayoutGroup.horizontalCompat(layoutSize: groupSize, repeatingSubitem: item, count: columns)
+            group.interItemSpacing = .fixed(Theme.Space.md)
+
+            let layoutSection = NSCollectionLayoutSection(group: group)
+            layoutSection.interGroupSpacing = Theme.Space.md
+            layoutSection.contentInsets = NSDirectionalEdgeInsets(
+                top: Theme.Space.sm,
+                leading: horizontalInset,
+                bottom: Theme.Space.xxl,
+                trailing: horizontalInset
+            )
+            if title != nil {
+                layoutSection.boundarySupplementaryItems = [makeSectionHeaderItem()]
+            }
+            return layoutSection
+
+        case .audioRows(let title, _):
+            let columns = width >= 1120 ? 3 : (width >= 720 ? 2 : 1)
+            let itemSize = NSCollectionLayoutSize(
+                widthDimension: .fractionalWidth(1.0 / CGFloat(columns)),
+                heightDimension: .estimated(90)
+            )
+            let item = NSCollectionLayoutItem(layoutSize: itemSize)
+            let groupSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0), heightDimension: .estimated(90))
+            let group = NSCollectionLayoutGroup.horizontalCompat(layoutSize: groupSize, repeatingSubitem: item, count: columns)
+            group.interItemSpacing = .fixed(Theme.Space.md)
+
+            let layoutSection = NSCollectionLayoutSection(group: group)
+            layoutSection.interGroupSpacing = 10
+            layoutSection.contentInsets = NSDirectionalEdgeInsets(
+                top: Theme.Space.sm,
+                leading: horizontalInset,
+                bottom: Theme.Space.xxl,
+                trailing: horizontalInset
+            )
+            if title != nil {
+                layoutSection.boundarySupplementaryItems = [makeSectionHeaderItem()]
+            }
+            return layoutSection
+
+        case .tvboxSources, .diskRows:
+            let columns = width >= 820 ? 2 : 1
+            let itemSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0 / CGFloat(columns)), heightDimension: .estimated(74))
+            let item = NSCollectionLayoutItem(layoutSize: itemSize)
+            let groupSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0), heightDimension: .estimated(74))
+            let group = NSCollectionLayoutGroup.horizontalCompat(layoutSize: groupSize, repeatingSubitem: item, count: columns)
+            group.interItemSpacing = .fixed(Theme.Space.md)
+            let layoutSection = NSCollectionLayoutSection(group: group)
+            layoutSection.interGroupSpacing = 10
+            layoutSection.contentInsets = NSDirectionalEdgeInsets(
+                top: Theme.Space.sm,
+                leading: horizontalInset,
+                bottom: Theme.Space.xxl,
+                trailing: horizontalInset
+            )
+            layoutSection.boundarySupplementaryItems = [makeSectionHeaderItem()]
+            return layoutSection
+        }
+    }
+
+    private func makeSectionHeaderItem() -> NSCollectionLayoutBoundarySupplementaryItem {
+        let headerSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0), heightDimension: .estimated(36))
+        return NSCollectionLayoutBoundarySupplementaryItem(
+            layoutSize: headerSize,
+            elementKind: UICollectionView.elementKindSectionHeader,
+            alignment: .top
+        )
+    }
+
+    private static func fallbackSectionLayout() -> NSCollectionLayoutSection {
+        let size = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1.0), heightDimension: .absolute(60))
+        let item = NSCollectionLayoutItem(layoutSize: size)
+        let group = NSCollectionLayoutGroup.horizontal(layoutSize: size, subitems: [item])
+        return NSCollectionLayoutSection(group: group)
+    }
+
+    // MARK: - Data & State Synchronization
+
+    private func reloadForActiveMode(scrollToTop: Bool) {
+        let mode = store.activeMode
+        browseModePill.configure(mode: mode)
+        immersiveModePill.configure(mode: mode)
+        updateBrowseHeaderActions()
+        refreshShellButtons()
+        refreshDMUnread()
+
+        channels = browseTabs(store.channels(for: mode))
+        channelsError = nil
+        selectedFilter = initialFilter(for: mode, channelId: activeChannel?.id)
+        lastSelectedChannelTap = nil
+        filtersExpanded = Self.defaultFiltersExpanded(mode: mode, channelId: activeChannel?.id)
+        diskStack = []
+        loadChannels(for: mode)
+        if mode.capabilities.contains(.comicSources) {
+            refreshEnabledComicSources(for: mode)
+        } else {
+            comicSourcesTask?.cancel()
+            comicSourcesTask = nil
+        }
+
+        reloadFeedContent(scrollToTop: scrollToTop)
+    }
+
+    /// Refetches the mode's tabs; a changed list re-renders, and keeps the chosen tab when it still exists.
+    private func loadChannels(for mode: ModeID) {
+        channelsTask?.cancel()
+        channelsTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let remote = try await self.store.loadChannels(for: mode)
+                guard !Task.isCancelled, self.store.activeMode == mode else { return }
+                let tabs = self.browseTabs(remote)
+                self.channelsError = nil
+                if tabs != self.channels {
+                    self.channels = tabs
+                    self.reloadFeedContent(scrollToTop: false)
+                }
+            } catch {
+                guard !Task.isCancelled, self.store.activeMode == mode, self.channels.isEmpty else { return }
+                self.channelsError = error
+                self.reloadFeedContent(scrollToTop: false)
+            }
+        }
+    }
+
+    private var currentFeedKey: FeedKey? {
+        guard let channel = activeChannel, channel.kind != .inbox else { return nil }
+        return FeedKey(mode: store.activeMode, channelId: channel.id, filter: selectedFilter)
+    }
+
+    private func currentGridPosition() -> GridPosition {
+        let offset = max(0, collectionView.contentOffset.y + collectionView.contentInset.top)
+        var position = GridPosition(offset: offset)
+        guard offset > 0 else { return position }
+        for path in collectionView.indexPathsForVisibleItems.sorted() {
+            guard sections.indices.contains(path.section), !sections[path.section].isHorizontallyScrollable,
+                  let card = sections[path.section].card(at: path.item),
+                  let frame = collectionView.layoutAttributesForItem(at: path)?.frame, frame.maxY > offset else { continue }
+            position.anchor = (card.id, frame.minY - offset)
+            break
+        }
+        return position
+    }
+
+    private func restoreGridPosition(_ position: GridPosition?) {
+        func scroll(to offset: CGFloat) {
+            let top = -collectionView.contentInset.top
+            let bottom = collectionView.contentSize.height - collectionView.bounds.height + collectionView.contentInset.bottom
+            collectionView.setContentOffset(CGPoint(x: 0, y: max(top, min(top + offset, bottom))), animated: false)
+        }
+        collectionView.layoutIfNeeded()
+        scroll(to: position?.offset ?? 0)
+        guard let anchor = position?.anchor else { return }
+        for (section, group) in sections.enumerated() where !group.isHorizontallyScrollable {
+            guard let item = group.playlist.firstIndex(where: { $0.id == anchor.id }) else { continue }
+            let path = IndexPath(item: item, section: section)
+            collectionView.layoutIfNeeded()
+            if let frame = collectionView.layoutAttributesForItem(at: path)?.frame {
+                scroll(to: frame.minY - anchor.distance)
+            }
+            break
+        }
+    }
+
+    private func reloadFeedContent(scrollToTop: Bool, forceEmbeddedReload: Bool = false) {
+        updateBrowseHeaderActions()
+        let mode = store.activeMode
+        let currentChannel = activeChannel
+        let immersive = currentChannel?.kind.isImmersiveSwipe ?? (mode.isVerticalFeed || mode.content == .drama)
+
+        if renderedMode != mode || renderedChannelId != currentChannel?.id {
+            selectedFilter = initialFilter(for: mode, channelId: currentChannel?.id)
+            filtersExpanded = Self.defaultFiltersExpanded(mode: mode, channelId: currentChannel?.id)
+            diskStack = []
+        }
+        let gridKey = immersive ? nil : currentFeedKey
+        let gridChanged = displayedGridKey != gridKey
+        if gridChanged, let previous = displayedGridKey, previous.mode == .douyin {
+            let position = currentGridPosition()
+            feedStates[previous]?.gridPosition = position
+            refreshControl.endRefreshing()
+        }
+        displayedGridKey = gridKey
+        renderedMode = mode
+        renderedChannelId = currentChannel?.id ?? store.activeChannelId(for: mode)
+
+        channelCollectionView.reloadData()
+        immersiveChannelCollectionView.reloadData()
+        immersiveChannelCollectionView.collectionViewLayout.invalidateLayout()
+
+        if let currentChannel, let activeIdx = channels.firstIndex(where: { $0.id == currentChannel.id }) {
+            let indexPath = IndexPath(item: activeIdx, section: 0)
+            channelCollectionView.scrollToItem(at: indexPath, at: .centeredHorizontally, animated: false)
+            immersiveChannelCollectionView.scrollToItem(at: indexPath, at: .centeredHorizontally, animated: false)
+        }
+
+        if let key = currentFeedKey, feedStates[key] == nil {
+            if key.filter.isEmpty, let cached = store.cachedFeedSnapshot(mode: key.mode, channelId: key.channelId) {
+                var seeded = FeedState()
+                seeded.hero = cached.snapshot.hero
+                seeded.shelves = cached.snapshot.shelves
+                seeded.filters = cached.filters
+                seeded.items = cached.snapshot.gridItems
+                seeded.firstPageCount = cached.snapshot.gridItems.count
+                seeded.nextCursor = cached.nextCursor
+                seeded.hasMore = cached.hasMore && !cached.nextCursor.isEmpty
+                feedStates[key] = seeded
+                if !cached.filters.isEmpty {
+                    lastFiltersByChannel[ChannelFilterScope(mode: key.mode, channelId: key.channelId)] = cached.filters
+                }
+            }
+            loadFeed(key, reset: true)
+        }
+
+        let showingInbox = currentChannel?.kind == .inbox
+        showInbox(showingInbox)
+        if immersive {
+            browseHeaderView.isHidden = true
+            collectionView.isHidden = true
+            immersiveContainerView.isHidden = false
+            immersiveTopScrim.isHidden = false
+            immersiveTopBar.isHidden = false
+            immersiveTopScrim.alpha = isEmbeddedCleanScreen ? 0 : 1
+            immersiveTopBar.alpha = isEmbeddedCleanScreen ? 0 : 1
+            view.backgroundColor = .black
+
+            if let currentChannel, let key = currentFeedKey {
+                let state = feedStates[key] ?? FeedState()
+                let items = shownItems(key)
+                if items.isEmpty {
+                    detachEmbeddedSwipe()
+                    immersiveStatusView.configure(status: immersiveStatus(for: state), accent: Theme.accent(for: mode)) { [weak self] action in
+                        self?.performStatusAction(action)
+                    }
+                    immersiveStatusView.isHidden = false
+                } else {
+                    immersiveStatusView.isHidden = true
+                    let swipeKind: SwipeFeedKind = currentChannel.kind == .dramaFeed ? .dramaRecommend : .shortVideo
+                    mountOrReloadEmbeddedSwipe(key: key, items: items, kind: swipeKind, forceReload: forceEmbeddedReload)
+                }
+            } else {
+                detachEmbeddedSwipe()
+                immersiveStatusView.configure(status: immersiveStatus(for: FeedState()), accent: Theme.accent(for: mode)) { [weak self] action in
+                    self?.performStatusAction(action)
+                }
+                immersiveStatusView.isHidden = false
+            }
+        } else {
+            detachEmbeddedSwipe()
+            immersiveStatusView.isHidden = true
+
+            immersiveContainerView.isHidden = true
+            immersiveTopScrim.isHidden = true
+            immersiveTopBar.isHidden = true
+            browseHeaderView.isHidden = false
+            collectionView.isHidden = showingInbox
+            let activeCanvas = mode.isTimelineLayout ? XTimelinePalette.canvas : Theme.canvas
+            view.backgroundColor = activeCanvas
+            collectionView.backgroundColor = activeCanvas
+            browseHeaderCanvasTint.backgroundColor = activeCanvas.withAlphaComponent(mode.isTimelineLayout ? 0.94 : 0.76)
+
+            sections = showingInbox ? [] : buildSections(mode: mode, channel: currentChannel)
+
+            collectionView.reloadData()
+            updateCollectionViewInsets()
+            if gridChanged, let gridKey, gridKey.mode == .douyin {
+                restoreGridPosition(feedStates[gridKey]?.gridPosition)
+            } else if scrollToTop {
+                collectionView.setContentOffset(CGPoint(x: 0, y: -collectionView.contentInset.top), animated: false)
+            }
+            syncBrowseHeaderWithScroll(force: true)
+        }
+
+        syncPresentationChrome(animated: false)
+    }
+
+    /// Loads the first page (`reset`) or the next one, then re-renders if `key` is still on screen.
+    private func loadFeed(_ key: FeedKey, reset: Bool) {
+        var state = feedStates[key] ?? FeedState()
+        if reset {
+            feedResetLoadCount += 1
+            feedTasks[key]?.cancel()
+        } else {
+            guard state.hasMore, !state.isLoading, state.error == nil, !state.nextCursor.isEmpty else { return }
+        }
+        state.isLoading = true
+        state.error = nil
+        feedStates[key] = state
+        let cursor = reset ? "" : state.nextCursor
+        let tweetVideosOnly = isTweetVideoFeed(key)
+        feedTasks[key] = Task { [weak self] in
+            guard let self else { return }
+            var appendedItems: [MediaCard] = []
+            var loadError: (any Error)?
+            do {
+                var page = try await self.store.media().feed(
+                    mode: key.mode, channelId: key.channelId, cursor: cursor, filter: key.filter
+                )
+                if tweetVideosOnly {
+                    // A page of text and photos gives the swipe nothing: go on to one with a new video (#1452).
+                    let watched = Set(reset ? [] : (self.feedStates[key]?.items ?? []).map(\.id))
+                    var skipped = 0
+                    while skipped < Self.maxVideolessPages, page.hasMore, !page.nextCursor.isEmpty,
+                          !page.snapshot.gridItems.contains(where: { $0.isTweetVideo && !watched.contains($0.id) }) {
+                        skipped += 1
+                        page = try await self.store.media().feed(
+                            mode: key.mode, channelId: key.channelId, cursor: page.nextCursor, filter: key.filter
+                        )
+                    }
+                }
+                guard !Task.isCancelled else { return }
+                var next = reset ? FeedState() : (self.feedStates[key] ?? FeedState())
+                if reset {
+                    next.hero = page.snapshot.hero
+                    next.shelves = page.snapshot.shelves
+                    next.filters = page.filters
+                    next.items = page.snapshot.gridItems
+                    next.firstPageCount = page.snapshot.gridItems.count
+                    self.lastFiltersByChannel[ChannelFilterScope(mode: key.mode, channelId: key.channelId)] = page.filters
+                    if key.mode == self.store.activeMode, key.mode.capabilities.contains(.comicSources) {
+                        self.updateBrowseHeaderActions()
+                    }
+                    if key.filter.isEmpty {
+                        self.store.saveFeedSnapshot(page, mode: key.mode, channelId: key.channelId)
+                    }
+                } else {
+                    let seen = Set(next.items.map { "\($0.source.rawValue)/\($0.id)" })
+                    appendedItems = page.snapshot.gridItems.filter { !seen.contains("\($0.source.rawValue)/\($0.id)") }
+                    next.items += appendedItems
+                    next.shelves = MediaShelf.merging(page.snapshot.shelves, into: next.shelves)
+                }
+                next.nextCursor = page.nextCursor
+                next.hasMore = page.hasMore && !page.nextCursor.isEmpty
+                next.isLoading = false
+                self.feedStates[key] = next
+            } catch {
+                guard !Task.isCancelled else { return }
+                loadError = error
+                var failed = self.feedStates[key] ?? FeedState()
+                failed.isLoading = false
+                failed.error = error
+                self.feedStates[key] = failed
+            }
+            self.feedTasks[key] = nil
+            if self.refreshControl.isRefreshing, key == self.currentFeedKey {
+                self.refreshControl.endRefreshing()
+            }
+            let wasExplicitReset = self.pendingEmbeddedResetKey == key
+            if wasExplicitReset {
+                self.pendingEmbeddedResetKey = nil
+                if loadError == nil { self.embeddedPageIndexByKey[key] = 0 }
+            }
+            if key == self.currentFeedKey {
+                if let loadError, self.isShowingImmersiveSwipe, let swipeVC = self.embeddedSwipeVC,
+                   !(self.feedStates[key]?.items.isEmpty ?? true) {
+                    swipeVC.endPullToRefresh()
+                    ToastPresenter.show("刷新失败：\(PlaybackEngine.message(for: loadError))", in: self)
+                } else if !reset, self.isShowingImmersiveSwipe, let swipeVC = self.embeddedSwipeVC {
+                    swipeVC.appendItems(self.shownItems(appendedItems, of: key))
+                } else {
+                    self.reloadFeedContent(scrollToTop: false, forceEmbeddedReload: reset && wasExplicitReset)
+                }
+            }
+        }
+    }
+
+    private func isDiskChannel(_ channel: ChannelTab?) -> Bool {
+        store.activeMode == .tvbox && channel?.id == "disk"
+    }
+
+    private func immersiveStatus(for state: FeedState) -> BrowseStatus {
+        if let channelsError, channels.isEmpty {
+            return Self.failure(channelsError)
+        }
+        if let error = state.error {
+            return Self.failure(error)
+        }
+        if state.isLoading || channels.isEmpty {
+            return .loading
+        }
+        if let key = currentFeedKey, isTweetVideoFeed(key) {
+            return .empty("暂时没有刷到视频推文\n点「刷新」再试，登录后能刷到更多")
+        }
+        return .empty("这里还没有内容")
+    }
+
+    private static func failure(_ error: any Error) -> BrowseStatus {
+        if case .server(_, let detail)? = error as? CoreClientError {
+            return .failed(message: detail.message, action: detail.action)
+        }
+        return .failed(message: error.localizedDescription, action: .retry)
+    }
+
+    /// The status row's button: sign in, set the proxy, pair the desktop, or try again.
+    private func performStatusAction(_ action: CoreErrorAction) {
+        switch action {
+        case .login:
+            router.openAccounts(highlighting: store.activeMode, from: self)
+        case .proxy:
+            router.openAccounts(highlighting: nil, from: self)
+        case .companion:
+            router.openCompanion(from: self)
+        default:
+            if channels.isEmpty {
+                loadChannels(for: store.activeMode)
+            }
+            if let key = currentFeedKey {
+                loadFeed(key, reset: true)
+            }
+            reloadFeedContent(scrollToTop: false)
+        }
+    }
+
+    /// Tapping a subscription makes it MyTV's active one (POST /api/v1/tvbox/sources/{id}/activate).
+    private func activateSource(_ source: TvboxSourceItem) {
+        guard source.kindLabel == "订阅源" else {
+            ToastPresenter.show("「\(source.name)」在「网盘」或「直播」频道里浏览", in: self)
+            return
+        }
+        guard !source.active else { return }
+        Task { [weak self] in
+            do {
+                try await self?.store.client().activateTvboxSource(id: source.id)
+                await self?.store.refreshTvboxSources()
+                guard let self else { return }
+                self.feedStates = self.feedStates.filter { $0.key.mode != .tvbox || $0.key.channelId == "sources" }
+                ToastPresenter.show("已切换影视源「\(source.name)」", in: self)
+            } catch {
+                guard let self else { return }
+                ToastPresenter.show("切换失败：\(error.localizedDescription)", in: self)
+            }
+        }
+    }
+
+    static func defaultFiltersExpanded(mode: ModeID, channelId: String?) -> Bool {
+        guard mode.isComicMode || mode.supportsComicSources else { return false }
+        return channelId == "explore" || channelId == "category"
+    }
+
+    /// Returns the next filter map after selecting `value` for `key`.
+    /// In comic modes, changing `source` clears stale `tab`, `category` and `opt*` keys;
+    /// changing `category` clears stale `opt*` keys.
+    static func updatedFilter(
+        _ current: [String: String],
+        selecting value: String,
+        forKey key: String,
+        mode: ModeID
+    ) -> [String: String] {
+        var next = current
+        next[key] = value
+        if mode.isComicMode || mode.supportsComicSources {
+            if key == "source" {
+                next.removeValue(forKey: "tab")
+                next.removeValue(forKey: "category")
+                for existingKey in Array(next.keys) where existingKey.hasPrefix("opt") {
+                    next.removeValue(forKey: existingKey)
+                }
+            } else if key == "category" {
+                for existingKey in Array(next.keys) where existingKey.hasPrefix("opt") {
+                    next.removeValue(forKey: existingKey)
+                }
+            }
+        }
+        return next
+    }
+
+    private func selectFilter(_ value: String, for group: FilterGroupItem) {
+        let currentEffective = selectedFilter[group.key] ?? group.options.first?.value ?? ""
+        guard currentEffective != value else { return }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        selectedFilter = Self.updatedFilter(selectedFilter, selecting: value, forKey: group.key, mode: store.activeMode)
+        if store.activeMode == .douyin, let id = activeChannel?.id { douyinFilters[id] = selectedFilter }
+        if (store.activeMode.isComicMode || store.activeMode.capabilities.contains(.comicSources)), group.key == "source" {
+            rememberActiveComicSource(value, for: store.activeMode)
+            updateBrowseHeaderActions()
+        }
+        reloadFeedContent(scrollToTop: false)
+    }
+
+    // MARK: - One-Tap Comic Source Switcher
+
+    private static func comicSourceDefaultsKey(for mode: ModeID) -> String {
+        "mydouyin.comic.activeSource.\(mode.rawValue)"
+    }
+
+    /// Returns the next comic source key in round-robin order (wrapping around to the first).
+    static func nextComicSourceKey(currentKey: String?, enabledKeys: [String]) -> String? {
+        guard !enabledKeys.isEmpty else { return nil }
+        guard enabledKeys.count > 1 else { return enabledKeys[0] }
+        if let currentKey, let idx = enabledKeys.firstIndex(of: currentKey) {
+            return enabledKeys[(idx + 1) % enabledKeys.count]
+        }
+        return enabledKeys[1]
+    }
+
+    /// Computes initial filter map for a comic mode channel, preserving the user's chosen comic source
+    /// across explore/category channel switches instead of resetting back to the first source.
+    static func initialFilterForComicMode(
+        activeSourceKey: String?,
+        enabledSourceKeys: [String],
+        channelId: String?
+    ) -> [String: String] {
+        guard channelId == "explore" || channelId == "category" || channelId == nil else { return [:] }
+        guard enabledSourceKeys.count > 1,
+              let key = activeSourceKey,
+              !key.isEmpty,
+              enabledSourceKeys.contains(key) else {
+            return [:]
+        }
+        return ["source": key]
+    }
+
+    private func initialFilter(for mode: ModeID, channelId: String?) -> [String: String] {
+        if mode == .douyin {
+            return douyinFilters[channelId ?? ""] ?? [:]
+        }
+        if mode.capabilities.contains(.comicSources) {
+            let enabled = enabledComicSources(for: mode)
+            let activeKey = persistedActiveComicSourceKey(for: mode)
+            return Self.initialFilterForComicMode(
+                activeSourceKey: activeKey,
+                enabledSourceKeys: enabled.map(\.key),
+                channelId: channelId
+            )
+        }
+        return [:]
+    }
+
+    private func enabledComicSources(for mode: ModeID) -> [ComicSourceMetaData] {
+        if let cached = enabledComicSourcesByMode[mode], !cached.isEmpty {
+            return ComicSourceOrderStore.ordered(cached, for: mode)
+        }
+        // Fallback to filterBar options already loaded by the current channel when source metadata is still warming.
+        let base: [ComicSourceMetaData]
+        if let chId = activeChannel?.id,
+           let groups = lastFiltersByChannel[ChannelFilterScope(mode: mode, channelId: chId)],
+           let srcGroup = groups.first(where: { $0.key == "source" }),
+           srcGroup.options.count > 1 {
+            base = srcGroup.options.map { opt in
+                var meta = ComicSourceMetaData()
+                meta.key = opt.value
+                meta.name = opt.label
+                meta.enabled = true
+                return meta
+            }
+        } else {
+            base = enabledComicSourcesByMode[mode] ?? []
+        }
+        return ComicSourceOrderStore.ordered(base, for: mode)
+    }
+
+    private func persistedActiveComicSourceKey(for mode: ModeID) -> String? {
+        if let cached = activeComicSourceByMode[mode], !cached.isEmpty {
+            return cached
+        }
+        let saved = UserDefaults.standard.string(forKey: Self.comicSourceDefaultsKey(for: mode))
+        if let saved, !saved.isEmpty {
+            activeComicSourceByMode[mode] = saved
+            return saved
+        }
+        return nil
+    }
+
+    private func resolvedActiveComicSourceKey(for mode: ModeID, enabled: [ComicSourceMetaData]) -> String {
+        if let selected = selectedFilter["source"], enabled.contains(where: { $0.key == selected }) {
+            return selected
+        }
+        if let saved = persistedActiveComicSourceKey(for: mode), enabled.contains(where: { $0.key == saved }) {
+            return saved
+        }
+        return enabled.first?.key ?? ""
+    }
+
+    private func rememberActiveComicSource(_ key: String, for mode: ModeID) {
+        activeComicSourceByMode[mode] = key
+        UserDefaults.standard.set(key, forKey: Self.comicSourceDefaultsKey(for: mode))
+    }
+
+    private func refreshEnabledComicSources(for mode: ModeID) {
+        comicSourcesTask?.cancel()
+        comicSourcesTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let data = try await self.store.comicSources(mode: mode)
+                guard !Task.isCancelled else { return }
+                let enabled = data.sources.filter(\.enabled)
+                self.enabledComicSourcesByMode[mode] = enabled
+                guard self.store.activeMode == mode else { return }
+                if let saved = self.persistedActiveComicSourceKey(for: mode),
+                   !enabled.contains(where: { $0.key == saved }) {
+                    self.activeComicSourceByMode.removeValue(forKey: mode)
+                    UserDefaults.standard.removeObject(forKey: Self.comicSourceDefaultsKey(for: mode))
+                }
+                let desired = Self.initialFilterForComicMode(
+                    activeSourceKey: self.persistedActiveComicSourceKey(for: mode),
+                    enabledSourceKeys: enabled.map(\.key),
+                    channelId: self.activeChannel?.id
+                )
+                let needsSync = self.selectedFilter["source"] == nil && desired["source"] != nil
+                if needsSync, let desiredSource = desired["source"] {
+                    self.selectedFilter = Self.updatedFilter(self.selectedFilter, selecting: desiredSource, forKey: "source", mode: mode)
+                }
+                self.updateBrowseHeaderActions()
+                if needsSync {
+                    self.reloadFeedContent(scrollToTop: false)
+                }
+            } catch {
+                // Keep any previously loaded filter-derived source list if metadata fetch fails.
+            }
+        }
+    }
+
+    @objc private func didTapCycleComicSource() {
+        let mode = store.activeMode
+        guard mode.capabilities.contains(.comicSources) else { return }
+        let enabled = enabledComicSources(for: mode)
+        guard enabled.count > 1 else {
+            router.openComicSources(mode: mode, from: self)
+            return
+        }
+        let currentKey = resolvedActiveComicSourceKey(for: mode, enabled: enabled)
+        guard let nextKey = Self.nextComicSourceKey(currentKey: currentKey, enabledKeys: enabled.map(\.key)) else {
+            return
+        }
+        switchToComicSource(key: nextKey, announce: true)
+    }
+
+    private func switchToComicSource(key sourceKey: String, announce: Bool) {
+        let mode = store.activeMode
+        let enabled = enabledComicSources(for: mode)
+        guard let idx = enabled.firstIndex(where: { $0.key == sourceKey }) else { return }
+        let target = enabled[idx]
+        let displayName = target.name.isEmpty ? target.key : target.name
+
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        rememberActiveComicSource(sourceKey, for: mode)
+
+        // If the user is currently on the bookshelf tab, jump to explore so the switched source shows immediately.
+        if activeChannel?.id == "shelf", let explore = channels.first(where: { $0.id == "explore" }) ?? channels.first(where: { $0.id != "shelf" }) {
+            store.selectChannel(explore.id, for: mode)
+        }
+
+        selectedFilter = Self.updatedFilter(selectedFilter, selecting: sourceKey, forKey: "source", mode: mode)
+        updateBrowseHeaderActions()
+        reloadFeedContent(scrollToTop: true)
+        if announce {
+            ToastPresenter.show("已切换漫源：\(displayName)（\(idx + 1)/\(enabled.count)）", in: self)
+        }
+    }
+
+    private func makeComicSourceMenu() -> UIMenu? {
+        let mode = store.activeMode
+        guard mode.capabilities.contains(.comicSources) else { return nil }
+        let enabled = enabledComicSources(for: mode)
+        guard enabled.count > 1 else { return nil }
+        let activeKey = resolvedActiveComicSourceKey(for: mode, enabled: enabled)
+
+        let sourceActions: [UIAction] = enabled.map { src in
+            let title = src.name.isEmpty ? src.key : src.name
+            return UIAction(
+                title: title,
+                subtitle: src.version.isEmpty ? nil : "v\(src.version)",
+                state: src.key == activeKey ? .on : .off
+            ) { [weak self] _ in
+                self?.switchToComicSource(key: src.key, announce: true)
+            }
+        }
+        let cycleAction = UIAction(
+            title: "一键切下一个漫源",
+            image: UIImage(systemName: "arrow.triangle.2.circlepath")
+        ) { [weak self] _ in
+            self?.didTapCycleComicSource()
+        }
+        let manageAction = UIAction(
+            title: "漫源管理…",
+            image: UIImage(systemName: "puzzlepiece.extension")
+        ) { [weak self] _ in
+            guard let self else { return }
+            self.router.openComicSources(mode: self.store.activeMode, from: self)
+        }
+        let toolsMenu = UIMenu(options: .displayInline, children: [cycleAction, manageAction])
+        return UIMenu(title: "切换漫画源", children: sourceActions + [toolsMenu])
+    }
+
+    private func mountOrReloadEmbeddedSwipe(
+        key: FeedKey,
+        items: [MediaCard],
+        kind: SwipeFeedKind,
+        forceReload: Bool = false
+    ) {
+        let clearance = embeddedBottomOverlayClearance
+        let leadingKey = items.first.map { "\($0.source.rawValue)/\($0.id)" }
+
+        let requestMore: () -> Void = { [weak self] in
+            guard let self, let activeKey = self.currentFeedKey else { return }
+            let state = self.feedStates[activeKey] ?? FeedState()
+            guard state.hasMore, !state.isLoading else { return }
+            self.loadFeed(activeKey, reset: false)
+        }
+        let dropCards: ((MediaCard) -> Bool) -> Void = { [weak self] gone in
+            guard let self, let activeKey = self.currentFeedKey else { return }
+            // 推荐 and App 推荐 can both hold what was hidden, loaded and kept for the next cold start (#1373).
+            for key in Array(self.feedStates.keys)
+            where key == activeKey || key.mode == .douyin && ["recommend", "app"].contains(key.channelId) {
+                self.feedStates[key]?.items.removeAll(where: gone)
+            }
+            for channelId in ["recommend", "app"] {
+                self.store.dropCachedCards(mode: .douyin, channelId: channelId, where: gone)
+            }
+            if self.embeddedKey == activeKey {
+                self.embeddedLeadingItemKey = self.shownItems(activeKey).first.map { "\($0.source.rawValue)/\($0.id)" }
+            }
+        }
+        let pageChanged: (Int) -> Void = { [weak self] pageIndex in
+            self?.embeddedPageIndexByKey[key] = pageIndex
+        }
+        let refreshRequested: () -> Void = { [weak self] in
+            guard let self, let activeKey = self.currentFeedKey else { return }
+            self.pendingEmbeddedResetKey = activeKey
+            self.loadFeed(activeKey, reset: true)
+        }
+        let cleanScreenChanged: (Bool) -> Void = { [weak self] clean in
+            self?.applyEmbeddedCleanScreen(clean, animated: true)
+        }
+
+        let channelSwipe: (Int) -> Void = { [weak self] delta in
+            self?.stepChannel(by: delta)
+        }
+
+        let position = forceReload || embeddedKey == key ? nil : feedStates[key]?.videoPosition
+        let savedIndex = position.flatMap { saved in items.firstIndex { $0.id == saved.id } }
+        let startAt = savedIndex == nil ? nil : position?.seconds
+        let targetStart = forceReload ? 0 : savedIndex ?? min(embeddedPageIndexByKey[key] ?? 0, max(0, items.count - 1))
+        if let existing = embeddedSwipeVC {
+            // Preserve current position when returning to or updating the exact same feed without reset.
+            if embeddedKey == key, !forceReload, leadingKey == embeddedLeadingItemKey {
+                existing.onNeedMoreItems = requestMore
+                existing.onDropCards = dropCards
+                existing.onPageChanged = pageChanged
+                existing.onRefreshRequested = refreshRequested
+                existing.onCleanScreenChanged = cleanScreenChanged
+                existing.onChannelSwipe = channelSwipe
+                existing.bottomOverlayInset = clearance
+                existing.appendItems(items)
+                existing.endPullToRefresh()
+                existing.ensureCurrentPageAligned()
+                return
+            }
+
+            if embeddedKey != key { rememberEmbeddedPosition(existing) }
+            existing.onNeedMoreItems = requestMore
+            existing.onDropCards = dropCards
+            existing.onPageChanged = pageChanged
+            existing.onRefreshRequested = refreshRequested
+            existing.onCleanScreenChanged = cleanScreenChanged
+            existing.onChannelSwipe = channelSwipe
+            existing.bottomOverlayInset = clearance
+            embeddedKey = key
+            embeddedLeadingItemKey = leadingKey
+            embeddedPageIndexByKey[key] = targetStart
+            existing.reload(items: items, kind: kind, startIndex: targetStart, startAt: startAt)
+        } else {
+            embeddedKey = key
+            embeddedLeadingItemKey = leadingKey
+            embeddedPageIndexByKey[key] = targetStart
+            let swipeVC = ShortFeedViewController(
+                items: items,
+                startIndex: targetStart,
+                startAt: startAt,
+                kind: kind,
+                embedded: true,
+                store: store,
+                router: router
+            )
+            swipeVC.onNeedMoreItems = requestMore
+            swipeVC.onDropCards = dropCards
+            swipeVC.onPageChanged = pageChanged
+            swipeVC.onRefreshRequested = refreshRequested
+            swipeVC.onCleanScreenChanged = cleanScreenChanged
+            swipeVC.onChannelSwipe = channelSwipe
+            swipeVC.bottomOverlayInset = clearance
+            embeddedSwipeVC = swipeVC
+            attachEmbeddedSwipe(swipeVC)
+        }
+    }
+
+    private func applyEmbeddedCleanScreen(_ clean: Bool, animated: Bool) {
+        isEmbeddedCleanScreen = clean
+        mainShell?.setCleanScreenChromeHidden(clean && isShowingImmersiveSwipe, animated: animated)
+        let updates = {
+            self.immersiveTopBar.alpha = clean ? 0 : 1
+            self.immersiveTopScrim.alpha = clean ? 0 : 1
+        }
+        if animated {
+            UIView.animate(withDuration: 0.22, animations: updates)
+        } else {
+            updates()
+        }
+        refreshBottomOverlayInset()
+    }
+
+    private func attachEmbeddedSwipe(_ swipeVC: ShortFeedViewController) {
+        addChild(swipeVC)
+        swipeVC.view.translatesAutoresizingMaskIntoConstraints = false
+        immersiveContainerView.addSubview(swipeVC.view)
+        NSLayoutConstraint.activate([
+            swipeVC.view.topAnchor.constraint(equalTo: immersiveContainerView.topAnchor),
+            swipeVC.view.leadingAnchor.constraint(equalTo: immersiveContainerView.leadingAnchor),
+            swipeVC.view.trailingAnchor.constraint(equalTo: immersiveContainerView.trailingAnchor),
+            swipeVC.view.bottomAnchor.constraint(equalTo: immersiveContainerView.bottomAnchor),
+        ])
+        swipeVC.didMove(toParent: self)
+    }
+
+    private func rememberEmbeddedPosition(_ feed: ShortFeedViewController) {
+        guard let key = embeddedKey else { return }
+        embeddedPageIndexByKey[key] = feed.currentPageIndex
+        if key.mode == .douyin, pendingEmbeddedResetKey != key {
+            feedStates[key]?.videoPosition = feed.currentVideoPosition
+        }
+    }
+
+    private func detachEmbeddedSwipe() {
+        guard let existing = embeddedSwipeVC else { return }
+        rememberEmbeddedPosition(existing)
+        embeddedSwipeVC = nil
+        embeddedKey = nil
+        embeddedLeadingItemKey = nil
+        if isEmbeddedCleanScreen {
+            existing.setCleanScreen(false, showToast: false)
+            applyEmbeddedCleanScreen(false, animated: false)
+        }
+        guard existing.parent === self else { return }
+        existing.willMove(toParent: nil)
+        existing.view.removeFromSuperview()
+        existing.removeFromParent()
+    }
+
+    private func syncPresentationChrome(animated: Bool) {
+        let immersive = isShowingImmersiveSwipe
+        let isTopOfNav = navigationController == nil || navigationController?.topViewController === self
+        if isTopOfNav, let nav = navigationController, !nav.isNavigationBarHidden {
+            nav.setNavigationBarHidden(true, animated: animated)
+        }
+        if isViewVisible || isTopOfNav {
+            let showImmersive = immersive && isTopOfNav
+            mainShell?.setImmersiveDarkChrome(showImmersive)
+            mainShell?.setCleanScreenChromeHidden(showImmersive && isEmbeddedCleanScreen, animated: animated)
+        }
+        updateBottomTabVeilVisibility()
+        refreshBottomOverlayInset()
+        setNeedsStatusBarAppearanceUpdate()
+    }
+
+    // MARK: - Editorial Netflix & Apple TV Section Composition
+
+    private func buildSections(mode: ModeID, channel: ChannelTab?) -> [BrowseSection] {
+        guard let channel, let key = currentFeedKey else {
+            return [.status(channelsError.map(Self.failure) ?? .loading)]
+        }
+        var state = feedStates[key] ?? FeedState()
+        state.items = shownItems(key)
+        if isDiskChannel(channel) {
+            return diskSections(disks: state)
+        }
+        if channel.kind == .sources {
+            let sources = store.tvboxSources
+            return sources.isEmpty
+                ? [.status(.empty("还没有片源：在「片库 › 影视源」添加订阅、网盘或直播源"))]
+                : [.tvboxSources(items: sources)]
+        }
+
+        let feed = state.snapshot(for: key)
+        var result = editorialSections(mode: mode, channel: channel, feed: feed, firstPageCount: state.firstPageCount)
+
+        let activeFilters = resolvedFilters(for: key, state: state)
+        if !activeFilters.isEmpty {
+            let heroCount = hasHero(result) ? 1 : 0
+            if mode.isTimelineLayout, activeFilters.count == 1, activeFilters[0].options.count == 2 {
+                result.insert(.timelineTabs(group: activeFilters[0]), at: heroCount)
+            } else {
+                result.insert(.filterBar(groups: activeFilters, expanded: filtersExpanded), at: heroCount)
+            }
+        }
+
+        let hasCards = !feed.gridItems.isEmpty || !feed.shelves.isEmpty || feed.hero != nil
+        if let error = state.error {
+            result.append(.status(Self.failure(error)))
+        } else if !hasCards {
+            let followedLive = mode == .live && !channel.id.hasPrefix("rec_")
+            let empty: BrowseStatus
+            if followedLive {
+                empty = .noLiveRooms
+            } else if mode.capabilities.contains(.comicSources) {
+                if !activeFilters.isEmpty && channel.id != "shelf" {
+                    empty = .empty("当前筛选条件下暂无漫画")
+                } else {
+                    let text = channel.id == "shelf"
+                        ? "书架还没有漫画\n去发现页找漫画，或在「漫源管理」添加 Venera 漫画源"
+                        : "还没有可用的漫画源\n点击下方「漫源管理」订阅 Venera 源仓库或导入 .js 漫源"
+                    empty = .noComicSources(text)
+                }
+            } else if mode.supportsPluginSettings {
+                if !activeFilters.isEmpty {
+                    empty = .empty("当前筛选条件下暂无内容")
+                } else {
+                    empty = .noPluginSettings("尚未配置「\(mode.label)」或暂无内容\n点击下方「插件设置」配置服务器地址与连接信息")
+                }
+            } else {
+                empty = .empty("这里还没有内容")
+            }
+            result.append(.status(state.isLoading ? .loading : empty))
+        } else if state.isLoading || state.hasMore {
+            result.append(.status(.loadingMore))
+        }
+        return result
+    }
+
+    private func resolvedFilters(for key: FeedKey, state: FeedState) -> [FilterGroupItem] {
+        if !state.filters.isEmpty {
+            return state.filters
+        }
+        if state.isLoading || state.error != nil {
+            return lastFiltersByChannel[ChannelFilterScope(mode: key.mode, channelId: key.channelId)] ?? []
+        }
+        return []
+    }
+
+    private func hasHero(_ sections: [BrowseSection]) -> Bool {
+        if case .cinematicHero = sections.first { return true }
+        return false
+    }
+
+    /// MyTV 网盘: the mounted drives, then the folder being browsed.
+    private func diskSections(disks: FeedState) -> [BrowseSection] {
+        guard let location = diskStack.last else {
+            if let error = disks.error { return [.status(Self.failure(error))] }
+            if disks.items.isEmpty {
+                return [.status(disks.isLoading ? .loading : .empty("还没有网盘：在「片库 › 影视源」添加 WebDAV 或 OpenList"))]
+            }
+            return [.diskRows(disks.items.map(DiskRow.disk))]
+        }
+        let up = DiskRow.up(title: diskStack.count > 1 || location.path != "/" ? "返回上一级" : "返回网盘列表")
+        var result: [BrowseSection] = [.diskRows([up] + location.entries.map(DiskRow.entry))]
+        if let error = location.error {
+            result.append(.status(Self.failure(error)))
+        } else if location.isLoading {
+            result.append(.status(.loading))
+        } else if location.entries.isEmpty {
+            result.append(.status(.empty("这个文件夹是空的")))
+        }
+        return result
+    }
+
+    private func openDiskFolder(sourceId: String, name: String, path: String) {
+        diskStack.append(DiskLocation(sourceId: sourceId, name: name, path: path))
+        loadDiskFolder()
+        reloadFeedContent(scrollToTop: true)
+    }
+
+    /// Lists the folder on top of `diskStack` (GET /api/v1/tvbox/disk/list).
+    private func loadDiskFolder() {
+        guard let location = diskStack.last else { return }
+        let depth = diskStack.count
+        diskTask?.cancel()
+        diskTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let entries = try await self.store.media().diskList(sourceId: location.sourceId, path: location.path)
+                guard !Task.isCancelled, self.diskStack.count == depth else { return }
+                self.diskStack[depth - 1].entries = entries
+                self.diskStack[depth - 1].isLoading = false
+            } catch {
+                guard !Task.isCancelled, self.diskStack.count == depth else { return }
+                self.diskStack[depth - 1].isLoading = false
+                self.diskStack[depth - 1].error = error
+            }
+            self.reloadFeedContent(scrollToTop: false)
+        }
+    }
+
+    private func didSelectDiskRow(_ row: DiskRow) {
+        switch row {
+        case .up:
+            diskTask?.cancel()
+            diskStack.removeLast()
+            reloadFeedContent(scrollToTop: true)
+        case .disk(let card):
+            openDiskFolder(sourceId: card.extra["sourceId"]?.stringValue ?? card.id, name: card.title, path: "/")
+        case .entry(let entry):
+            guard let location = diskStack.last else { return }
+            if entry.isDirectory {
+                openDiskFolder(sourceId: location.sourceId, name: entry.name, path: entry.path)
+            } else if entry.isVideo {
+                router.openLongPlayer(card: Self.diskCard(entry), episodeIndex: 0, multiLive: false, from: self)
+            } else {
+                ToastPresenter.show("「\(entry.name)」不是视频文件", in: self)
+            }
+        }
+    }
+
+    /// A playable MyTV card for a drive file: its id is the core's `remote:<disk>` path.
+    private static func diskCard(_ entry: DiskEntryItem) -> MediaCard {
+        MediaCard(
+            id: entry.id, source: .tvbox, title: entry.name, subtitle: entry.path, author: "", authorId: "",
+            aspect: .landscape, badge: "", categoryTag: "", score: "", durationSec: 0, progressSec: 0,
+            episode: 1, totalEpisodes: 1, isLive: false, isVertical: false, viewerCountText: "",
+            likeCountText: "", commentCountText: "", publishedText: "",
+            artworkMood: CoreMediaRepository.mood(seed: "tvbox/" + entry.id),
+            artworkMonogram: CoreMediaRepository.monogram(entry.name), coverURL: entry.coverURL
+        )
+    }
+
+    /// Netflix-style composition of one feed page per mode.
+    private func editorialSections(mode: ModeID, channel: ChannelTab, feed: FeedSnapshot, firstPageCount: Int) -> [BrowseSection] {
+        var result: [BrowseSection] = []
+        var items = feed.gridItems
+        let channelId = channel.id
+
+        /// Only a mode's first tab opens on a banner; every other tab is its videos. The
+        /// banner's cards leave the grid below, so nothing shows twice.
+        func appendHero(limit: Int) {
+            guard channel.id == channels.first?.id else { return }
+            let heroCards = heroShowcaseItems(hero: feed.hero, pool: items, limit: limit)
+            guard !heroCards.isEmpty else { return }
+            result.append(.cinematicHero(items: heroCards))
+            let shown = Set(heroCards.map(\.id))
+            items.removeAll { shown.contains($0.id) }
+        }
+        func appendResume() {
+            guard isPrimaryBrowseChannel(channel),
+                  !dismissedResumeModes.contains(mode),
+                  let resumeCard = currentModeResumeItem(for: mode, pool: items) else {
+                return
+            }
+            result.append(.continueResume(card: resumeCard))
+        }
+        func appendShelves() {
+            result.append(contentsOf: feed.shelves.filter { !$0.items.isEmpty }.map(BrowseSection.shelf))
+        }
+        /// A Top 10 rail over the grid: only when the first page leaves a rest after it (and after
+        /// the banner's cards), and its ten leave the grid, which carries on from number 11.
+        /// `order` ranks the first page's cards; later pages never reshuffle the rail.
+        func appendTop10(title: String, order: ([MediaCard]) -> [MediaCard] = { $0 }) {
+            let firstPage = firstPageCount - (feed.gridItems.count - items.count)
+            guard firstPage > 10 else { return }
+            let top = Array(order(Array(items.prefix(firstPage))).prefix(10))
+            result.append(.rankedTop10(title: title, items: top))
+            let shown = Set(top.map(\.id))
+            items.removeAll { shown.contains($0.id) }
+        }
+
+        func appendLiveSections() {
+            var liveItems = items
+            if let hero = feed.hero, !liveItems.contains(where: { $0.id == hero.id }) {
+                liveItems.insert(hero, at: 0)
+            }
+            let ordered = Self.orderedLiveCards(liveItems)
+            if ordered.contains(where: { $0.liveBroadcastState != .offline }) {
+                result.append(.multiLiveCallout)
+            }
+            appendShelves()
+            if !ordered.isEmpty {
+                let title = feed.shelves.isEmpty ? (mode == .live ? channel.title : nil) : "全部直播间"
+                if mode == .live, store.liveCompactList {
+                    result.append(.liveRows(title: title, items: ordered))
+                } else {
+                    result.append(.liveGrid(title: title, items: ordered))
+                }
+            }
+        }
+
+        if channel.kind == .live {
+            appendLiveSections()
+            return result
+        }
+
+        switch BrowseStyle.of(mode, firstAspect: items.first?.aspect ?? feed.shelves.first?.aspect) {
+        case .hongguo:
+            appendHero(limit: 4)
+            appendResume()
+            if channelId != "track" {
+                appendTop10(title: channelId == "rank" ? "Top 10 飙升热榜" : "Top 10 热播榜")
+            }
+            appendShelves()
+            if !items.isEmpty {
+                let gridTitle: String
+                switch channelId {
+                case "rank": gridTitle = "完整榜单"
+                case "track": gridTitle = "我的追剧单"
+                default: gridTitle = "全部剧场"
+                }
+                if store.hongguoCompactList {
+                    result.append(.hongguoCompactRows(title: gridTitle, items: items))
+                } else {
+                    result.append(.posterGrid(title: gridTitle, items: items, aspect: .portrait))
+                }
+            }
+
+        case .landscape:
+            appendHero(limit: 4)
+            appendResume()
+            appendShelves()
+            if !items.isEmpty {
+                result.append(.landscapeGrid(title: nil, items: items))
+            }
+
+        case .waterfall:
+            appendShelves()
+            if !items.isEmpty {
+                result.append(.waterfall(title: nil, items: items))
+            }
+
+        case .feed:
+            appendShelves()
+            if !items.isEmpty {
+                result.append(.feedList(items: items, showRanks: channelId == "hot"))
+            }
+
+        case .timeline:
+            appendShelves()
+            if !items.isEmpty {
+                result.append(.timelineList(items: items))
+            }
+
+        case .poster:
+            appendHero(limit: 4)
+            appendResume()
+            if channelId != "mine" {
+                appendTop10(title: mode == .renren ? "Top 10 口碑热播" : "Top 10 热播片单", order: sortedByScore)
+            }
+            appendShelves()
+            if !items.isEmpty {
+                result.append(.posterGrid(title: "全部片单", items: items, aspect: .poster))
+            }
+
+        case .shortVideo:
+            appendHero(limit: 4)
+            appendResume()
+            appendShelves()
+            if !items.isEmpty {
+                result.append(.shortGrid(title: channel.title, items: items))
+            }
+
+        case .liveHub:
+            appendLiveSections()
+
+        case .books:
+            appendHero(limit: 4)
+            appendResume()
+            appendShelves()
+            if !items.isEmpty {
+                result.append(.bookRows(title: channel.title, items: items))
+            }
+
+        case .audio:
+            appendHero(limit: 4)
+            appendResume()
+            appendShelves()
+            if !items.isEmpty {
+                result.append(.audioRows(title: channel.title, items: items))
+            }
+        }
+
+        return result
+    }
+
+    static func orderedLiveCards(_ items: [MediaCard]) -> [MediaCard] {
+        items.enumerated()
+            .sorted { lhs, rhs in
+                let lRank = lhs.element.liveBroadcastState.sortRank
+                let rRank = rhs.element.liveBroadcastState.sortRank
+                if lRank != rRank { return lRank < rRank }
+                return lhs.offset < rhs.offset
+            }
+            .map(\.element)
+    }
+
+    private func heroShowcaseItems(hero: MediaCard?, pool: [MediaCard], limit: Int) -> [MediaCard] {
+        var result: [MediaCard] = []
+        var seen = Set<String>()
+        if let hero {
+            seen.insert("\(hero.source.rawValue)-\(hero.id)")
+            result.append(hero)
+        }
+        for card in pool {
+            let key = "\(card.source.rawValue)-\(card.id)"
+            if seen.insert(key).inserted {
+                result.append(card)
+            }
+            if result.count >= limit {
+                break
+            }
+        }
+        return result
+    }
+
+    /// Only the first non-swipe browse tab of a mode shows the compact resume strip so secondary
+    /// tabs (榜单, 追剧, 分类等) stay focused on discovery.
+    private func isPrimaryBrowseChannel(_ channel: ChannelTab) -> Bool {
+        guard channel.kind != .live, channel.id != "rank", channel.id != "track" else { return false }
+        let firstBrowse = channels.first(where: { !$0.kind.isImmersiveSwipe })
+        return firstBrowse?.id == channel.id
+    }
+
+    /// Strict same-mode resume item: full cross-platform history lives in 片库 → 继续观看.
+    private func currentModeResumeItem(for mode: ModeID, pool: [MediaCard]) -> MediaCard? {
+        if let hit = store.watchHistory.first(where: { $0.source == mode }) {
+            return hit
+        }
+        return pool.first(where: { $0.source == mode && $0.progressFraction > 0.01 })
+    }
+
+    private func sortedByScore(_ items: [MediaCard]) -> [MediaCard] {
+        items.sorted { lhs, rhs in
+            let l = Double(lhs.score) ?? 0
+            let r = Double(rhs.score) ?? 0
+            if abs(l - r) > 0.001 {
+                return l > r
+            }
+            return lhs.id < rhs.id
+        }
+    }
+
+    // MARK: - Hero Actions & Live Collection Sync
+
+    /// Collects in the card's platform account; the mark shows at once and rolls back on a refusal.
+    private func toggleCollection(_ card: MediaCard) {
+        let wanted = !store.isCollected(card)
+        let actionVerb: String
+        if card.source.isReaderMode || card.source.isComicMode {
+            actionVerb = wanted ? "已加入书架" : "已移出书架"
+        } else if card.source.group == .vodDrama || card.source.content == .drama {
+            actionVerb = wanted ? "已加入追剧" : "已取消追剧"
+        } else {
+            actionVerb = wanted ? "已加入收藏" : "已移出收藏"
+        }
+        Task { [weak self] in
+            do {
+                try await self?.store.setCollectedRemotely(wanted, card: card)
+                guard let self else { return }
+                ToastPresenter.show("\(actionVerb)「\(card.title)」", in: self)
+            } catch {
+                guard let self else { return }
+                ToastPresenter.show("操作失败：\(error.localizedDescription)", in: self)
+            }
+            self?.refreshVisibleHeroCollectionStates()
+        }
+    }
+
+    private func refreshVisibleHeroCollectionStates() {
+        guard collectionView != nil,
+              case .cinematicHero(let heroItems) = sections.first else {
+            return
+        }
+        for indexPath in collectionView.indexPathsForVisibleItems where indexPath.section == 0 {
+            guard heroItems.indices.contains(indexPath.item),
+                  let cell = collectionView.cellForItem(at: indexPath) as? CinematicHeroCell else {
+                continue
+            }
+            let card = heroItems[indexPath.item]
+            cell.updateCollected(store.isCollected(card), source: card.source)
+        }
+    }
+
+    // MARK: - Actions & Observers
+
+    /// The top row's buttons for the shell's layout: the folded sidebar's way back, and the mode
+    /// pill and search only where no bottom tab bar offers them (#1342).
+    func refreshShellButtons() {
+        guard isViewLoaded else { return }
+        let show = mainShell?.showsSidebarRevealButton == true
+        browseSidebarButton.isHidden = !show
+        immersiveSidebarButton.isHidden = !show
+        let hasTabBar = mainShell?.hasBottomTabBar == true
+        for button in [browseModePill, browseSearchButton, immersiveModePill, immersiveSearchButton] {
+            button.isHidden = hasTabBar
+        }
+        for strip in [channelCollectionView, immersiveChannelCollectionView] {
+            strip?.collectionViewLayout.invalidateLayout()
+        }
+    }
+
+    private var offersDMs: Bool { store.activeMode == .douyin && !store.usesMockData }
+
+    private func browseTabs(_ tabs: [ChannelTab]) -> [ChannelTab] {
+        guard offersDMs, !tabs.isEmpty else { return tabs }
+        var result = tabs
+        let index = tabs.firstIndex { $0.id == "recommend" }.map { $0 + 1 } ?? tabs.endIndex
+        let title = Locale.preferredLanguages.first?.hasPrefix("zh") == false ? "Messages" : "私信"
+        result.insert(ChannelTab(id: "ios:inbox", title: title, kind: .inbox), at: index)
+        return result
+    }
+
+    private func showInbox(_ visible: Bool) {
+        if visible, inbox == nil {
+            dmUnreadTask?.cancel()
+            let child = cachedInbox ?? DouyinDMInboxViewController(store: store, router: router)
+            cachedInbox = child
+            child.onUnreadChange = { [weak self] count in self?.dmUnread = count }
+            addChild(child)
+            child.view.translatesAutoresizingMaskIntoConstraints = false
+            view.insertSubview(child.view, belowSubview: browseHeaderView)
+            NSLayoutConstraint.activate([
+                child.view.topAnchor.constraint(equalTo: browseHeaderView.bottomAnchor),
+                child.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+                child.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+                child.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            ])
+            child.didMove(toParent: self)
+        } else if !visible, let child = inbox {
+            child.onUnreadChange = nil
+            child.willMove(toParent: nil)
+            child.view.removeFromSuperview()
+            child.removeFromParent()
+        }
+    }
+
+    /// One read of the inbox when 抖音 comes on screen: opened, returned to, or signed in. The core
+    /// answers from its last read for 30 s; only the 私信 pages keep reading.
+    @objc private func refreshDMUnread() {
+        guard isViewVisible, offersDMs, inbox == nil else { return }
+        dmUnreadTask?.cancel()
+        guard store.modeStatuses[.douyin]?.signedIn == true, let client = store.coreClient else {
+            dmUnread = 0
+            return
+        }
+        dmUnreadTask = Task { [weak self] in
+            guard let inbox = try? await client.dmInbox(), !Task.isCancelled else { return }
+            self?.dmUnread = inbox.conversations.reduce(0) { $0 + $1.unread }
+        }
+    }
+
+    @objc private func didTapShowSidebar() {
+        mainShell?.setSidebarCollapsed(false, animated: true)
+    }
+
+    @objc private func didTapModeSwitcher() {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        router.presentModeDeck(from: self)
+    }
+
+    @objc private func didTapSearch() {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        if let card = embeddedSwipeVC?.currentPageCard, !card.relatedSearches.isEmpty {
+            router.openSearch(relatedTo: card)
+        } else {
+            router.switchToSearchTab()
+        }
+    }
+
+    @objc private func didTapModeQuickAction() {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        switch store.activeMode {
+        case .live:
+            presentLiveActions()
+        case .fanqie:
+            guard let client = store.coreClient else { return }
+            LocalBookImporter.present(client: client, from: self) { [weak self] in self?.reloadFanqieShelf() }
+        default:
+            if store.activeMode.capabilities.contains(.comicSources) {
+                router.openComicSources(mode: store.activeMode, from: self)
+            } else if store.activeMode.hasSettingsPage {
+                presentPluginSettings(for: store.activeMode)
+            }
+        }
+    }
+
+    private func reloadFanqieShelf() {
+        for key in feedStates.keys where key.mode == .fanqie && key.channelId == "shelf" {
+            feedTasks.removeValue(forKey: key)?.cancel()
+            feedStates[key] = nil
+        }
+        if store.activeMode == .fanqie, let key = currentFeedKey, key.channelId == "shelf" {
+            loadFeed(key, reset: true)
+        }
+    }
+
+    private func presentPluginSettings(for mode: ModeID) {
+        let vc = PluginSettingsViewController(store: store, mode: mode) { [weak self] in
+            self?.reloadPluginSettingsMode(mode)
+        }
+        let nav = UINavigationController(rootViewController: vc)
+        nav.modalPresentationStyle = .pageSheet
+        present(nav, animated: true)
+    }
+
+    private func reloadPluginSettingsMode(_ mode: ModeID?) {
+        let target = mode ?? store.activeMode
+        for key in feedStates.keys where mode == nil || key.mode == target {
+            feedTasks.removeValue(forKey: key)?.cancel()
+            feedStates[key] = nil
+        }
+        lastFiltersByChannel = lastFiltersByChannel.filter { mode != nil && $0.key.mode != target }
+        guard mode == nil || store.activeMode == target else { return }
+        selectedFilter.removeAll()
+        filtersExpanded = Self.defaultFiltersExpanded(mode: store.activeMode, channelId: activeChannel?.id)
+        loadChannels(for: store.activeMode)
+        if let key = currentFeedKey {
+            loadFeed(key, reset: true)
+        }
+        reloadFeedContent(scrollToTop: false)
+    }
+
+    private func toggleHongguoLayout() {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        store.toggleHongguoLayout()
+        reloadFeedContent(scrollToTop: false)
+    }
+
+    private func toggleLiveLayout() {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        store.toggleLiveLayout()
+        reloadFeedContent(scrollToTop: false)
+    }
+
+    /// MyLive's header button: add a room by its link, or watch several at once.
+    private func presentLiveActions() {
+        let sheet = UIAlertController(title: "聚合直播", message: nil, preferredStyle: .actionSheet)
+        sheet.addAction(UIAlertAction(title: "粘贴链接添加主播", style: .default) { [weak self] _ in
+            self?.presentAddLiveRoom()
+        })
+        sheet.addAction(UIAlertAction(title: "多宫格同播（2×2）", style: .default) { [weak self] _ in
+            self?.didTapMultiLive()
+        })
+        sheet.addAction(UIAlertAction(title: "导入订阅", style: .default) { [weak self] _ in
+            guard let self else { return }
+            BackupTransfer.importFile(.liveFollows, store: self.store, from: self)
+        })
+        sheet.addAction(UIAlertAction(title: "管理顶部分组", style: .default) { [weak self] _ in
+            self?.presentManageLiveGroups()
+        })
+        sheet.addAction(UIAlertAction(title: "导出订阅", style: .default) { [weak self] _ in
+            guard let self else { return }
+            BackupTransfer.exportFile(.liveFollows, store: self.store, from: self, sourceView: self.browseQuickActionButton)
+        })
+        sheet.addAction(UIAlertAction(title: "取消", style: .cancel))
+        sheet.popoverPresentationController?.sourceView = browseQuickActionButton
+        sheet.popoverPresentationController?.sourceRect = browseQuickActionButton.bounds
+        present(sheet, animated: true)
+    }
+
+    /// Lets the user delete any MyLive top group tab (built-in or imported) or restore hidden ones (#1265).
+    private func presentManageLiveGroups() {
+        let visible = store.channels(for: .live)
+        let hidden = store.hiddenLiveChannels
+        let sheet = UIAlertController(
+            title: "管理顶部分组",
+            message: "长按顶部分组标签也可快速删除",
+            preferredStyle: .actionSheet
+        )
+        if visible.count > 1 {
+            for tab in visible {
+                sheet.addAction(UIAlertAction(title: "删除「\(tab.title)」", style: .destructive) { [weak self] _ in
+                    self?.deleteLiveChannelTab(tab)
+                })
+            }
+        }
+        if !hidden.isEmpty {
+            sheet.addAction(UIAlertAction(title: "恢复已删除分组（\(hidden.count)）", style: .default) { [weak self] _ in
+                guard let self else { return }
+                self.store.restoreHiddenLiveChannels()
+                ToastPresenter.show("已恢复全部直播分组", in: self)
+            })
+        }
+        sheet.addAction(UIAlertAction(title: "取消", style: .cancel))
+        sheet.popoverPresentationController?.sourceView = browseQuickActionButton
+        sheet.popoverPresentationController?.sourceRect = browseQuickActionButton.bounds
+        present(sheet, animated: true)
+    }
+
+    private func deleteLiveChannelTab(_ tab: ChannelTab) {
+        if store.hideLiveChannel(tab.id) {
+            ToastPresenter.show("已删除分组「\(tab.title)」", in: self)
+        } else {
+            ToastPresenter.show("至少保留一个分组", in: self)
+        }
+    }
+
+    /// Follows the room a pasted link, share text or room number names, as the desktop's
+    /// 添加直播间 does (#1111).
+    private func presentAddLiveRoom() {
+        let alert = UIAlertController(
+            title: "添加主播",
+            message: "粘贴虎牙、斗鱼、B 站、抖音、Twitch 的直播间链接、分享口令或房间号（如 hy:660000）",
+            preferredStyle: .alert
+        )
+        alert.addTextField { field in
+            field.placeholder = "直播间链接或房间号"
+            field.clearButtonMode = .whileEditing
+            field.autocorrectionType = .no
+            field.autocapitalizationType = .none
+        }
+        let submit = { [weak self, weak alert] (watch: Bool) in
+            let input = alert?.textFields?.first?.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            guard let self, !input.isEmpty else { return }
+            Task { [weak self] in
+                guard let self else { return }
+                do {
+                    let (card, added) = try await self.store.followLive(input: input)
+                    let name = card.author.isEmpty ? card.title : card.author
+                    ToastPresenter.show(added ? "已关注 \(name)" : "\(name) 已在关注列表", in: self)
+                    self.loadChannels(for: .live)
+                    if let key = self.currentFeedKey, key.mode == .live {
+                        self.loadFeed(key, reset: true)
+                    }
+                    if watch {
+                        self.router.openLongPlayer(card: card, episodeIndex: 0, multiLive: false, from: self)
+                    }
+                } catch {
+                    ToastPresenter.show("添加失败：\(error.localizedDescription)", in: self)
+                }
+            }
+        }
+        alert.addAction(UIAlertAction(title: "取消", style: .cancel))
+        alert.addAction(UIAlertAction(title: "添加并观看", style: .default) { _ in submit(true) })
+        alert.addAction(UIAlertAction(title: "添加", style: .default) { _ in submit(false) })
+        present(alert, animated: true)
+    }
+
+    /// Opens the 2×2 grid on the first live room on screen.
+    @objc private func didTapMultiLive() {
+        let playlist = sections.flatMap(\.playlist)
+        let onScreen = playlist.first { $0.liveBroadcastState == .live }
+            ?? playlist.first { $0.liveBroadcastState == .replay }
+        guard let first = onScreen else {
+            ToastPresenter.show("暂无开播的直播间", in: self)
+            return
+        }
+        router.openLongPlayer(card: first, episodeIndex: 0, multiLive: true, liveList: playlist, from: self)
+    }
+
+    @objc private func handlePullToRefresh() {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        loadChannels(for: store.activeMode)
+        if isDiskChannel(activeChannel), !diskStack.isEmpty {
+            loadDiskFolder()
+            refreshControl.endRefreshing()
+        } else if activeChannel?.kind == .sources {
+            Task { [weak self] in
+                await self?.store.refreshTvboxSources()
+                self?.refreshControl.endRefreshing()
+            }
+        } else if let key = currentFeedKey {
+            loadFeed(key, reset: true)
+        } else {
+            refreshControl.endRefreshing()
+        }
+        reloadFeedContent(scrollToTop: false)
+    }
+
+    @objc private func handleModeDidChange() {
+        reloadForActiveMode(scrollToTop: true)
+    }
+
+    /// A login or logout changes which channels a mode has and what they show.
+    @objc private func handleAuthDidChange() {
+        feedTasks.values.forEach { $0.cancel() }
+        feedTasks.removeAll()
+        feedStates.removeAll()
+        showInbox(false)
+        cachedInbox = nil
+        dmUnreadTask?.cancel()
+        dmUnread = 0
+        douyinFilters.removeAll()
+        displayedGridKey = nil
+        embeddedPageIndexByKey.removeAll()
+        embeddedKey = nil
+        embeddedLeadingItemKey = nil
+        pendingEmbeddedResetKey = nil
+        reloadForActiveMode(scrollToTop: false)
+    }
+
+    @discardableResult
+    func stepChannel(by delta: Int) -> Bool {
+        guard delta != 0,
+              channels.count > 1,
+              let current = activeChannel,
+              let activeIdx = channels.firstIndex(where: { $0.id == current.id }) else {
+            return false
+        }
+        let targetIdx = activeIdx + delta
+        guard channels.indices.contains(targetIdx) else { return false }
+        let chosen = channels[targetIdx]
+        lastSelectedChannelTap = nil
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        store.selectChannel(chosen.id, for: store.activeMode)
+        reloadFeedContent(scrollToTop: true)
+        return true
+    }
+
+    /// Handles tapping a top channel tab: tapping an unselected tab switches channels;
+    /// double-tapping the already-selected tab within `channelTabDoubleTapInterval`
+    /// refreshes its feed and scrolls back to top (#1291).
+    @discardableResult
+    func handleChannelTabTap(at index: Int, now: TimeInterval = CACurrentMediaTime()) -> ChannelTabTapAction {
+        guard channels.indices.contains(index) else { return .armedDoubleTap }
+        let chosen = channels[index]
+        let currentId = activeChannel?.id ?? store.activeChannelId(for: store.activeMode)
+
+        if chosen.id != currentId {
+            lastSelectedChannelTap = nil
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            store.selectChannel(chosen.id, for: store.activeMode)
+            reloadFeedContent(scrollToTop: true)
+            return .switched
+        }
+
+        if let previous = lastSelectedChannelTap,
+           previous.mode == store.activeMode,
+           previous.channelId == chosen.id,
+           now - previous.timestamp >= 0,
+           now - previous.timestamp <= Self.channelTabDoubleTapInterval {
+            lastSelectedChannelTap = nil
+            refreshActiveFeedAndScrollToTop()
+            return .refreshed
+        }
+
+        lastSelectedChannelTap = SelectedChannelTap(mode: store.activeMode, channelId: chosen.id, timestamp: now)
+        return .armedDoubleTap
+    }
+
+    private func refreshActiveFeedAndScrollToTop() {
+        guard isViewLoaded else { return }
+        if let inbox { return inbox.refreshFromTop() }
+        if isShowingImmersiveSwipe {
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            if let swipeVC = embeddedSwipeVC {
+                if swipeVC.currentPageIndex != 0 {
+                    swipeVC.scrollToPage(0, animated: false)
+                }
+                swipeVC.beginPullToRefreshVisual()
+            }
+            if let key = currentFeedKey {
+                pendingEmbeddedResetKey = key
+                loadFeed(key, reset: true)
+            }
+        } else {
+            let topOffsetY = -collectionView.contentInset.top
+            if !refreshControl.isRefreshing {
+                refreshControl.beginRefreshing()
+            }
+            let refreshOffset = CGPoint(x: 0, y: topOffsetY - refreshControl.bounds.height)
+            collectionView.setContentOffset(refreshOffset, animated: true)
+            handlePullToRefresh()
+        }
+    }
+
+    override var canBecomeFirstResponder: Bool { traitCollection.userInterfaceIdiom == .pad }
+
+    override var keyCommands: [UIKeyCommand]? {
+        var commands: [UIKeyCommand] = []
+        if channels.count > 1 {
+            commands.append(UIKeyCommand(title: "上一个频道", action: #selector(handleKeyPrevChannel), input: "[", modifierFlags: [.command]))
+            commands.append(UIKeyCommand(title: "下一个频道", action: #selector(handleKeyNextChannel), input: "]", modifierFlags: [.command]))
+        }
+        if store.activeMode.capabilities.contains(.comicSources),
+           enabledComicSources(for: store.activeMode).count > 1 {
+            commands.append(UIKeyCommand(title: "一键切换漫源", action: #selector(didTapCycleComicSource), input: "s", modifierFlags: [.command, .shift]))
+        }
+        guard !commands.isEmpty else { return nil }
+        commands.forEach { $0.wantsPriorityOverSystemBehavior = true }
+        return commands
+    }
+
+    @objc private func handleKeyPrevChannel() {
+        stepChannel(by: -1)
+    }
+
+    @objc private func handleKeyNextChannel() {
+        stepChannel(by: 1)
+    }
+
+    @objc private func handleBrowseChannelSwipe(_ gesture: UISwipeGestureRecognizer) {
+        let list: UIScrollView = inbox?.tableView ?? collectionView
+        if list.isDragging {
+            let v = list.panGestureRecognizer.velocity(in: list)
+            guard abs(v.x) > abs(v.y) * 1.25 else { return }
+        }
+        stepChannel(by: gesture.direction == .left ? 1 : -1)
+    }
+
+    /// How many pages without a new video 刷视频 goes through before it waits for the next swipe.
+    private static let maxVideolessPages = 5
+
+    /// 推特's 刷视频: the swipe tab of a timeline, which plays videos only (#1452).
+    private func isTweetVideoFeed(_ key: FeedKey) -> Bool {
+        key.mode.isTimelineLayout && channels.first { $0.id == key.channelId }?.kind.isImmersiveSwipe == true
+    }
+
+    private func shownItems(_ key: FeedKey) -> [MediaCard] {
+        shownItems(feedStates[key]?.items ?? [], of: key)
+    }
+
+    /// What a feed shows of the cards it loaded: 推荐, App 推荐 and 精选 without the ads and keywords the rules leave out,
+    /// 推特's 刷视频 without the posts that have no video.
+    private func shownItems(_ items: [MediaCard], of key: FeedKey) -> [MediaCard] {
+        if key.mode == .douyin { return items.filter { !adRules.leavesOut($0, of: key.channelId) } }
+        return isTweetVideoFeed(key) ? items.filter(\.isTweetVideo) : items
+    }
+
+    /// Applies 跳过广告带货 and 屏蔽关键词 as just changed to what is loaded, and to the first pages kept for a cold start. The
+    /// video on screen stays, or gives way to the next one left.
+    private func applyAdRules() {
+        guard store.settings.douyinAds != adRules else { return }
+        let swiping = embeddedKey.flatMap { $0.mode == .douyin ? $0 : nil }
+        let before = swiping.map(shownItems) ?? []
+        adRules = store.settings.douyinAds
+        for channelId in ["recommend", "app", "picks"] {
+            store.dropCachedCards(mode: .douyin, channelId: channelId) { [adRules] in adRules.leavesOut($0, of: channelId) }
+        }
+        if let swiping, let page = embeddedSwipeVC?.currentPageIndex {
+            let after = shownItems(swiping)
+            if after != before {
+                embeddedPageIndexByKey[swiping] = before.prefix(page).count { !adRules.leavesOut($0, of: swiping.channelId) }
+                embeddedLeadingItemKey = nil // the pages mounted are the old ones
+            }
+        }
+        guard store.activeMode == .douyin, let key = currentFeedKey else { return }
+        reloadFeedContent(scrollToTop: false)
+        if shownItems(key).isEmpty { loadFeed(key, reset: false) }
+    }
+
+    /// Lays 小红书's cards out again at the size just chosen, with the note at the top of the screen kept there.
+    private func applyBrowseScale() {
+        guard store.settings.xhsBrowsePercent != xhsBrowsePercent else { return }
+        xhsBrowsePercent = store.settings.xhsBrowsePercent
+        guard store.activeMode.hasTextSize, !collectionView.isHidden else { return }
+        let position = currentGridPosition()
+        collectionView.reloadData()
+        collectionView.collectionViewLayout.invalidateLayout()
+        restoreGridPosition(position)
+    }
+
+    @objc private func handleSettingsDidChange() {
+        applyAdRules()
+        applyBrowseScale()
+        updateBrowseHeaderActions()
+        let tabs = browseTabs(store.channels(for: store.activeMode))
+        if !tabs.isEmpty, tabs != channels {
+            channels = tabs
+            reloadFeedContent(scrollToTop: false)
+        }
+    }
+
+    @objc private func handleHongguoDidSync() {
+        for key in feedStates.keys where Self.isHongguoTrack(key) {
+            feedTasks.removeValue(forKey: key)?.cancel()
+            feedStates[key] = nil
+        }
+        if let key = currentFeedKey, Self.isHongguoTrack(key) {
+            reloadFeedContent(scrollToTop: false)
+        }
+    }
+
+    /// Imported follows: MyLive's followed tabs and its groups are stale.
+    @objc private func handleLiveFollowsDidChange() {
+        for key in feedStates.keys where key.mode == .live {
+            feedTasks.removeValue(forKey: key)?.cancel()
+            feedStates[key] = nil
+        }
+        guard store.activeMode == .live else { return }
+        loadChannels(for: .live)
+        if let key = currentFeedKey {
+            loadFeed(key, reset: true)
+        }
+        reloadFeedContent(scrollToTop: false)
+    }
+
+    @objc private func handleComicSourcesDidChange(_ note: Notification) {
+        let mode = (note.userInfo?["mode"] as? ModeID) ?? store.activeMode
+        for key in feedStates.keys where key.mode == mode {
+            feedTasks.removeValue(forKey: key)?.cancel()
+            feedStates[key] = nil
+        }
+        lastFiltersByChannel = lastFiltersByChannel.filter { $0.key.mode != mode }
+        enabledComicSourcesByMode.removeValue(forKey: mode)
+        guard store.activeMode == mode else { return }
+        selectedFilter.removeAll()
+        filtersExpanded = Self.defaultFiltersExpanded(mode: mode, channelId: activeChannel?.id)
+        refreshEnabledComicSources(for: mode)
+        loadChannels(for: mode)
+        if let key = currentFeedKey {
+            loadFeed(key, reset: true)
+        }
+        reloadFeedContent(scrollToTop: false)
+    }
+
+    @objc private func handlePluginSettingsDidChange(_ note: Notification) {
+        let mode = note.userInfo?["mode"] as? ModeID
+        reloadPluginSettingsMode(mode)
+    }
+
+    private static func isHongguoTrack(_ key: FeedKey) -> Bool {
+        key.mode == .hongguo && key.channelId == "track"
+    }
+
+    private func removeFanqieRecent(_ card: MediaCard, from key: FeedKey) {
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                try await store.client().removeFanqieRecent(bookId: card.id)
+                store.dropCachedCards(mode: key.mode, channelId: key.channelId) { $0.id == card.id }
+                feedStates[key]?.items.removeAll { $0.id == card.id }
+                loadFeed(key, reset: true)
+                reloadFeedContent(scrollToTop: false)
+            } catch {
+                ToastPresenter.show(PlaybackEngine.message(for: error), in: self)
+            }
+        }
+    }
+
+    private func deleteHongguoReservation(_ card: MediaCard) {
+        let online = card.extra["reservationOnline"]?.boolValue == true
+        let itemId = card.extra["subscribeItemId"]?.stringValue ?? card.id
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                try await self.store.client().deleteHongguoReservation(itemId: itemId, seriesId: card.id, online: online)
+                for key in self.feedStates.keys where Self.isHongguoTrack(key) {
+                    self.feedStates[key]?.items.removeAll { $0.id == card.id }
+                }
+                self.reloadFeedContent(scrollToTop: false)
+                ToastPresenter.show(online ? "已从「已上线」移除「\(card.title)」" : "已取消预约「\(card.title)」", in: self)
+            } catch {
+                ToastPresenter.show("删除预约失败：\(PlaybackEngine.message(for: error))", in: self)
+            }
+        }
+    }
+
+    @objc private func handleAudioDidChange() {
+        refreshBottomOverlayInset()
+        if store.activeMode.isAudioMode && !isShowingImmersiveSwipe {
+            collectionView.reloadData()
+        }
+    }
+
+    @objc private func handleLibraryDidChange() {
+        if isViewVisible {
+            if activeChannel?.kind == .sources {
+                reloadFeedContent(scrollToTop: false)
+            }
+            refreshVisibleHeroCollectionStates()
+        } else {
+            // Opening a novel records history while Browse is off screen.
+            for key in feedStates.keys where key.mode == .fanqie && key.channelId == "recent" {
+                feedTasks.removeValue(forKey: key)?.cancel()
+                feedStates[key] = nil
+            }
+            needsLibraryRefreshOnAppear = true
+        }
+    }
+
+    private func handleAudioPlayAction(for card: MediaCard) {
+        if let active = store.activeAudio, active.card.id == card.id {
+            store.toggleAudioPlayPause()
+        } else {
+            store.startAudio(from: card)
+            ToastPresenter.show("正在播放《\(card.title)》", in: self)
+        }
+    }
+
+    private func toggleTimelineAction(_ action: String, card: MediaCard) {
+        guard let key = currentFeedKey,
+              var state = feedStates[key],
+              let idx = state.items.firstIndex(where: { $0.id == card.id && $0.source == card.source }) else {
+            return
+        }
+        let original = state.items[idx]
+        var updated = original
+        let wanted: Bool
+        switch action {
+        case "like":
+            let was = original.extra["liked"]?.boolValue == true
+            wanted = !was
+            let prevCount = original.extra["likeCount"]?.intValue ?? 0
+            updated.extra["liked"] = .bool(wanted)
+            updated.extra["likeCount"] = .int(max(0, prevCount + (wanted ? 1 : -1)))
+        case "repost":
+            let was = original.extra["reposted"]?.boolValue == true
+            wanted = !was
+            let prevCount = original.extra["repostCount"]?.intValue ?? 0
+            updated.extra["reposted"] = .bool(wanted)
+            updated.extra["repostCount"] = .int(max(0, prevCount + (wanted ? 1 : -1)))
+        case "collect":
+            let was = original.extra["collected"]?.boolValue == true
+            wanted = !was
+            let prevCount = original.extra["collectCount"]?.intValue ?? 0
+            updated.extra["collected"] = .bool(wanted)
+            updated.extra["collectCount"] = .int(max(0, prevCount + (wanted ? 1 : -1)))
+        default:
+            return
+        }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        state.items[idx] = updated
+        feedStates[key] = state
+        reloadFeedContent(scrollToTop: false)
+
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                switch action {
+                case "like":
+                    let res = try await self.store.setLiked(wanted, card: original)
+                    self.mutateTimelineItem(key: key, id: original.id, source: original.source) { item in
+                        item.extra["liked"] = .bool(res.liked)
+                        if res.likeCount > 0 { item.extra["likeCount"] = .int(Int(clamping: res.likeCount)) }
+                    }
+                case "repost":
+                    let res = try await self.store.setReposted(wanted, card: original)
+                    self.mutateTimelineItem(key: key, id: original.id, source: original.source) { item in
+                        item.extra["reposted"] = .bool(res.reposted)
+                        if res.shareCount > 0 { item.extra["repostCount"] = .int(Int(clamping: res.shareCount)) }
+                    }
+                case "collect":
+                    let count = try await self.store.setCollectedRemotely(wanted, card: original)
+                    self.mutateTimelineItem(key: key, id: original.id, source: original.source) { item in
+                        item.extra["collected"] = .bool(wanted)
+                        if count > 0 { item.extra["collectCount"] = .int(Int(clamping: count)) }
+                    }
+                default:
+                    break
+                }
+            } catch {
+                self.mutateTimelineItem(key: key, id: original.id, source: original.source) { item in
+                    item = original
+                }
+                ToastPresenter.show(PlaybackEngine.interactionFailure(error, source: original.source), in: self)
+            }
+        }
+    }
+
+    private func mutateTimelineItem(key: FeedKey, id: String, source: ModeID, mutate: (inout MediaCard) -> Void) {
+        guard var state = feedStates[key],
+              let idx = state.items.firstIndex(where: { $0.id == id && $0.source == source }) else {
+            return
+        }
+        mutate(&state.items[idx])
+        feedStates[key] = state
+        if key == currentFeedKey {
+            reloadFeedContent(scrollToTop: false)
+        }
+    }
+
+    private func openTimelineLink(_ url: URL, source: ModeID) {
+        if url.scheme == "mydouyin" {
+            if url.host == "x-user" {
+                let handle = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+                if !handle.isEmpty {
+                    router.openCreator(authorId: handle, name: "@\(handle)", source: source, from: self)
+                    return
+                }
+            }
+            router.handleIncomingURL(url)
+        } else {
+            UIApplication.shared.open(url)
+        }
+    }
+
+    private func shareTimelineCard(_ card: MediaCard, from sourceView: UIView) {
+        let sheet = UIActivityViewController(activityItems: XTimelinePostModel(card: card).shareItems(id: card.id), applicationActivities: nil)
+        sheet.popoverPresentationController?.sourceView = sourceView
+        present(sheet, animated: true)
+    }
+}
+
+// MARK: - UICollectionViewDataSource & Delegate
+
+extension BrowseViewController: UICollectionViewDataSource, UICollectionViewDelegate, UICollectionViewDelegateFlowLayout {
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        if scrollView === channelCollectionView || scrollView === immersiveChannelCollectionView,
+           let strip = scrollView as? UICollectionView {
+            updateEdgeFade(strip)
+            return
+        }
+        guard scrollView === collectionView else { return }
+        syncBrowseHeaderWithScroll()
+        let remaining = scrollView.contentSize.height - scrollView.contentOffset.y - scrollView.bounds.height
+        if remaining < scrollView.bounds.height, let key = currentFeedKey, feedStates[key]?.hasMore == true {
+            loadFeed(key, reset: false)
+        }
+    }
+
+    func numberOfSections(in collectionView: UICollectionView) -> Int {
+        if collectionView === channelCollectionView || collectionView === immersiveChannelCollectionView {
+            return 1
+        }
+        return sections.count
+    }
+
+    func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
+        if collectionView === channelCollectionView || collectionView === immersiveChannelCollectionView {
+            return channels.count
+        }
+        return sections[section].itemCount
+    }
+
+    func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
+        if collectionView === channelCollectionView || collectionView === immersiveChannelCollectionView {
+            guard let cell = collectionView.dequeueReusableCell(
+                withReuseIdentifier: ChannelTabCell.reuseId,
+                for: indexPath
+            ) as? ChannelTabCell else {
+                return UICollectionViewCell()
+            }
+            let tab = channels[indexPath.item]
+            let isSelected = tab.id == (activeChannel?.id ?? store.activeChannelId(for: store.activeMode))
+            let style: ChannelTabCell.Style = collectionView === immersiveChannelCollectionView
+                ? .immersive
+                : .browseAdaptive(overlayProgress: hasCinematicHero ? headerSolidProgress : 1.0)
+            cell.configure(
+                title: tab.title,
+                selected: isSelected,
+                accent: Theme.accent(for: store.activeMode),
+                style: style,
+                unread: tab.kind == .inbox ? dmUnread : 0
+            )
+            return cell
+        }
+
+        let section = sections[indexPath.section]
+        switch section {
+        case .cinematicHero(let items):
+            guard let cell = collectionView.dequeueReusableCell(
+                withReuseIdentifier: CinematicHeroCell.reuseId,
+                for: indexPath
+            ) as? CinematicHeroCell else { return UICollectionViewCell() }
+            let card = items[indexPath.item]
+            cell.configure(
+                with: card,
+                isCollected: store.isCollected(card),
+                pageIndex: indexPath.item,
+                pageCount: items.count,
+                onPlay: { [weak self] in
+                    guard let self else { return }
+                    self.router.openCard(card, playlist: items, from: self)
+                },
+                onCollect: { [weak self] in
+                    self?.toggleCollection(card)
+                }
+            )
+            return cell
+
+        case .filterBar(let groups, let expanded):
+            guard let cell = collectionView.dequeueReusableCell(
+                withReuseIdentifier: FilterChipBarCell.reuseId,
+                for: indexPath
+            ) as? FilterChipBarCell else { return UICollectionViewCell() }
+            let group = groups.indices.contains(indexPath.item) ? groups[indexPath.item] : nil
+            // The first row carries the fold toggle, with how many folded rows are set.
+            var toggle: FilterChipBarCell.Toggle?
+            if indexPath.item == 0, groups.count > 1 {
+                let setCount = groups.dropFirst().filter { group in
+                    guard let chosen = selectedFilter[group.key],
+                          !chosen.isEmpty,
+                          group.options.contains(where: { $0.value == chosen }) else { return false }
+                    return chosen != group.options.first?.value
+                }.count
+                toggle = FilterChipBarCell.Toggle(expanded: expanded, activeCount: setCount) { [weak self] in
+                    guard let self else { return }
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    self.filtersExpanded.toggle()
+                    self.reloadFeedContent(scrollToTop: false)
+                }
+            }
+            let selectedValue: String
+            if let group {
+                if let chosen = selectedFilter[group.key], group.options.contains(where: { $0.value == chosen }) {
+                    selectedValue = chosen
+                } else {
+                    selectedValue = group.options.first?.value ?? ""
+                }
+            } else {
+                selectedValue = ""
+            }
+            cell.configure(
+                group: group,
+                selectedValue: selectedValue,
+                accent: Theme.accent(for: store.activeMode),
+                toggle: toggle,
+                onSelect: { [weak self] value in
+                    guard let self, let group else { return }
+                    self.selectFilter(value, for: group)
+                }
+            )
+            return cell
+
+        case .status(let status):
+            guard let cell = collectionView.dequeueReusableCell(
+                withReuseIdentifier: BrowseStatusCell.reuseId,
+                for: indexPath
+            ) as? BrowseStatusCell else { return UICollectionViewCell() }
+            cell.statusView.configure(status: status, accent: Theme.accent(for: store.activeMode)) { [weak self] action in
+                guard let self else { return }
+                switch status {
+                case .noLiveRooms:
+                    self.presentAddLiveRoom()
+                case .noComicSources:
+                    self.router.openComicSources(mode: self.store.activeMode, from: self)
+                case .noPluginSettings:
+                    self.presentPluginSettings(for: self.store.activeMode)
+                default:
+                    self.performStatusAction(action)
+                }
+            }
+            return cell
+
+        case .diskRows(let rows):
+            guard let cell = collectionView.dequeueReusableCell(
+                withReuseIdentifier: BrowseSourceRowCell.reuseId,
+                for: indexPath
+            ) as? BrowseSourceRowCell else { return UICollectionViewCell() }
+            switch rows[indexPath.item] {
+            case .up(let title):
+                cell.configure(symbol: "arrow.uturn.backward", title: title, subtitle: diskStack.last.map { "\($0.name) · \($0.path)" } ?? "", status: nil)
+            case .disk(let card):
+                cell.configure(symbol: "externaldrive.connected.to.line.below", title: card.title, subtitle: card.subtitle, status: nil)
+            case .entry(let entry):
+                let symbol = entry.isDirectory ? "folder.fill" : (entry.isVideo ? "play.rectangle.fill" : "doc")
+                let size = entry.isDirectory ? "文件夹" : ByteCountFormatter.string(fromByteCount: entry.sizeBytes, countStyle: .file)
+                cell.configure(symbol: symbol, title: entry.name, subtitle: size, status: nil)
+            }
+            return cell
+
+        case .multiLiveCallout:
+            guard let cell = collectionView.dequeueReusableCell(
+                withReuseIdentifier: MultiLiveCalloutCell.reuseId,
+                for: indexPath
+            ) as? MultiLiveCalloutCell else { return UICollectionViewCell() }
+            cell.configure(accent: Theme.accent(for: .live)) { [weak self] in
+                self?.didTapMultiLive()
+            }
+            return cell
+
+        case .continueResume(let card):
+            guard let cell = collectionView.dequeueReusableCell(
+                withReuseIdentifier: ContinueResumeStripCell.reuseId,
+                for: indexPath
+            ) as? ContinueResumeStripCell else { return UICollectionViewCell() }
+            cell.configure(
+                with: card,
+                accent: Theme.accent(for: store.activeMode),
+                onDismiss: { [weak self] in
+                    guard let self else { return }
+                    self.dismissedResumeModes.insert(self.store.activeMode)
+                    self.reloadFeedContent(scrollToTop: false)
+                }
+            )
+            return cell
+
+        case .rankedTop10(_, let items):
+            guard let cell = collectionView.dequeueReusableCell(
+                withReuseIdentifier: RankedPosterCardCell.reuseId,
+                for: indexPath
+            ) as? RankedPosterCardCell else { return UICollectionViewCell() }
+            cell.configure(with: items[indexPath.item], rank: indexPath.item + 1)
+            return cell
+
+        case .shelf(let shelf):
+            let card = shelf.items[indexPath.item]
+            if card.source == .live || card.isLive {
+                guard let cell = collectionView.dequeueReusableCell(
+                    withReuseIdentifier: LiveRoomCardCell.reuseId,
+                    for: indexPath
+                ) as? LiveRoomCardCell else { return UICollectionViewCell() }
+                cell.configure(with: card)
+                return cell
+            } else if shelf.aspect == .landscape {
+                guard let cell = collectionView.dequeueReusableCell(
+                    withReuseIdentifier: LandscapeVideoCardCell.reuseId,
+                    for: indexPath
+                ) as? LandscapeVideoCardCell else { return UICollectionViewCell() }
+                cell.configure(with: card)
+                return cell
+            } else {
+                guard let cell = collectionView.dequeueReusableCell(
+                    withReuseIdentifier: DramaPosterCardCell.reuseId,
+                    for: indexPath
+                ) as? DramaPosterCardCell else { return UICollectionViewCell() }
+                cell.configure(with: card, aspectOverride: shelf.aspect)
+                return cell
+            }
+
+        case .shortGrid(_, let items):
+            guard let cell = collectionView.dequeueReusableCell(
+                withReuseIdentifier: ShortVideoCardCell.reuseId,
+                for: indexPath
+            ) as? ShortVideoCardCell else { return UICollectionViewCell() }
+            cell.configure(with: items[indexPath.item])
+            return cell
+
+        case .waterfall(_, let items):
+            guard let cell = collectionView.dequeueReusableCell(
+                withReuseIdentifier: ShortVideoCardCell.reuseId,
+                for: indexPath
+            ) as? ShortVideoCardCell else { return UICollectionViewCell() }
+            let card = items[indexPath.item]
+            cell.configure(with: card, coverRatio: card.coverRatio, scale: store.settings.browseScale(for: store.activeMode))
+            return cell
+
+        case .feedList(let items, let showRanks):
+            guard let cell = collectionView.dequeueReusableCell(
+                withReuseIdentifier: ZhihuFeedCardCell.reuseId,
+                for: indexPath
+            ) as? ZhihuFeedCardCell else { return UICollectionViewCell() }
+            let card = items[indexPath.item]
+            let rank = showRanks ? (indexPath.item + 1) : nil
+            cell.configure(with: card, hotRank: rank) { [weak self] in
+                guard let self, !card.creatorId.isEmpty else { return }
+                self.router.openCreator(of: card, from: self)
+            }
+            return cell
+
+        case .timelineTabs(let group):
+            guard let cell = collectionView.dequeueReusableCell(
+                withReuseIdentifier: XTimelineTabSwitcherCell.reuseId,
+                for: indexPath
+            ) as? XTimelineTabSwitcherCell else { return UICollectionViewCell() }
+            let chosen = selectedFilter[group.key]
+            let selectedValue = (chosen != nil && group.options.contains(where: { $0.value == chosen }))
+                ? (chosen ?? "")
+                : (group.options.first?.value ?? "")
+            cell.configure(options: group.options, selectedValue: selectedValue) { [weak self] value in
+                self?.selectFilter(value, for: group)
+            }
+            return cell
+
+        case .timelineList(let items):
+            guard let cell = collectionView.dequeueReusableCell(
+                withReuseIdentifier: XTimelinePostCell.reuseId,
+                for: indexPath
+            ) as? XTimelinePostCell else { return UICollectionViewCell() }
+            let card = items[indexPath.item]
+            cell.configure(with: card)
+            cell.onTapAuthor = { [weak self] in
+                guard let self, !card.creatorId.isEmpty || !card.author.isEmpty else { return }
+                self.router.openCreator(of: card, from: self)
+            }
+            cell.onTapReply = { [weak self] in
+                guard let self else { return }
+                self.router.openDetail(for: card, from: self)
+            }
+            cell.onTapRepost = { [weak self] in
+                self?.toggleTimelineAction("repost", card: card)
+            }
+            cell.onTapLike = { [weak self] in
+                self?.toggleTimelineAction("like", card: card)
+            }
+            cell.onTapBookmark = { [weak self] in
+                self?.toggleTimelineAction("collect", card: card)
+            }
+            cell.onTapShare = { [weak self] sourceView in
+                self?.shareTimelineCard(card, from: sourceView)
+            }
+            cell.onTapImage = { [weak self] idx, urls in
+                self?.present(ImageGalleryViewController(urls: urls, startIndex: idx), animated: true)
+            }
+            cell.onTapVideo = { [weak self] in
+                guard let self else { return }
+                self.router.openLongPlayer(card: card, episodeIndex: 0, multiLive: false, from: self)
+            }
+            cell.onTapLink = { [weak self] url in
+                self?.openTimelineLink(url, source: card.source)
+            }
+            cell.onTapQuoted = { [weak self] quoted in
+                guard let self else { return }
+                self.router.openDetail(for: quoted.asMediaCard(source: card.source), from: self)
+            }
+            return cell
+
+        case .posterGrid(_, let items, let aspect):
+            guard let cell = collectionView.dequeueReusableCell(
+                withReuseIdentifier: DramaPosterCardCell.reuseId,
+                for: indexPath
+            ) as? DramaPosterCardCell else { return UICollectionViewCell() }
+            cell.configure(with: items[indexPath.item], aspectOverride: aspect)
+            return cell
+
+        case .hongguoCompactRows(_, let items):
+            guard let cell = collectionView.dequeueReusableCell(
+                withReuseIdentifier: HongguoCompactRowCell.reuseId,
+                for: indexPath
+            ) as? HongguoCompactRowCell else { return UICollectionViewCell() }
+            cell.configure(with: items[indexPath.item])
+            return cell
+
+        case .landscapeGrid(_, let items):
+            guard let cell = collectionView.dequeueReusableCell(
+                withReuseIdentifier: LandscapeVideoCardCell.reuseId,
+                for: indexPath
+            ) as? LandscapeVideoCardCell else { return UICollectionViewCell() }
+            cell.configure(with: items[indexPath.item])
+            return cell
+
+        case .liveGrid(_, let items):
+            guard let cell = collectionView.dequeueReusableCell(
+                withReuseIdentifier: LiveRoomCardCell.reuseId,
+                for: indexPath
+            ) as? LiveRoomCardCell else { return UICollectionViewCell() }
+            cell.configure(with: items[indexPath.item])
+            return cell
+
+        case .liveRows(_, let items):
+            guard let cell = collectionView.dequeueReusableCell(
+                withReuseIdentifier: LiveRoomRowCell.reuseId,
+                for: indexPath
+            ) as? LiveRoomRowCell else { return UICollectionViewCell() }
+            cell.configure(with: items[indexPath.item])
+            return cell
+
+        case .bookRows(_, let items):
+            guard let cell = collectionView.dequeueReusableCell(
+                withReuseIdentifier: BookListRowCell.reuseId,
+                for: indexPath
+            ) as? BookListRowCell else { return UICollectionViewCell() }
+            cell.configure(with: items[indexPath.item])
+            return cell
+
+        case .audioRows(_, let items):
+            guard let cell = collectionView.dequeueReusableCell(
+                withReuseIdentifier: AudioRowCell.reuseId,
+                for: indexPath
+            ) as? AudioRowCell else { return UICollectionViewCell() }
+            let card = items[indexPath.item]
+            let isPlaying = store.activeAudio?.card.id == card.id && store.activeAudio?.isPlaying == true
+            cell.configure(with: card, isPlaying: isPlaying) { [weak self] in
+                self?.handleAudioPlayAction(for: card)
+            }
+            return cell
+
+        case .tvboxSources(let items):
+            guard let cell = collectionView.dequeueReusableCell(
+                withReuseIdentifier: BrowseSourceRowCell.reuseId,
+                for: indexPath
+            ) as? BrowseSourceRowCell else { return UICollectionViewCell() }
+            cell.configure(with: items[indexPath.item])
+            return cell
+        }
+    }
+
+    func collectionView(
+        _ collectionView: UICollectionView,
+        viewForSupplementaryElementOfKind kind: String,
+        at indexPath: IndexPath
+    ) -> UICollectionReusableView {
+        guard collectionView === self.collectionView,
+              kind == UICollectionView.elementKindSectionHeader,
+              let header = collectionView.dequeueReusableSupplementaryView(
+                  ofKind: kind,
+                  withReuseIdentifier: ShelfSectionHeaderView.reuseId,
+                  for: indexPath
+              ) as? ShelfSectionHeaderView,
+              sections.indices.contains(indexPath.section),
+              let info = sections[indexPath.section].headerInfo else {
+            return UICollectionReusableView()
+        }
+        let section = sections[indexPath.section]
+        switch section {
+        case .posterGrid, .hongguoCompactRows:
+            if store.activeMode == .hongguo {
+                let isTrack = activeChannel?.id == "track"
+                header.configure(
+                    title: info.title,
+                    subtitle: info.subtitle,
+                    actionTitle: store.hongguoCompactList ? "海报视图" : "列表视图",
+                    accent: Theme.textSecondary,
+                    onAction: { [weak self] in
+                        self?.toggleHongguoLayout()
+                    },
+                    secondTitle: isTrack ? "检查更新" : nil,
+                    onSecond: { [weak self] in
+                        guard let self else { return }
+                        self.checkHongguoUpdates(store: self.store)
+                    }
+                )
+            } else {
+                header.configure(title: info.title, subtitle: info.subtitle)
+            }
+        case .liveGrid where store.activeMode == .live, .liveRows:
+            header.configure(
+                title: info.title,
+                subtitle: info.subtitle,
+                actionTitle: store.liveCompactList ? "海报视图" : "列表视图",
+                accent: Theme.textSecondary,
+                onAction: { [weak self] in
+                    self?.toggleLiveLayout()
+                }
+            )
+        default:
+            header.configure(title: info.title, subtitle: info.subtitle)
+        }
+        return header
+    }
+
+    func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
+        if collectionView === channelCollectionView || collectionView === immersiveChannelCollectionView {
+            collectionView.deselectItem(at: indexPath, animated: false)
+            handleChannelTabTap(at: indexPath.item)
+            return
+        }
+
+        guard sections.indices.contains(indexPath.section) else { return }
+        let section = sections[indexPath.section]
+
+        switch section {
+        case .filterBar, .timelineTabs, .status, .multiLiveCallout:
+            return
+        case .diskRows(let rows):
+            if rows.indices.contains(indexPath.item) {
+                didSelectDiskRow(rows[indexPath.item])
+            }
+            return
+        case .tvboxSources(let sources):
+            if sources.indices.contains(indexPath.item) {
+                activateSource(sources[indexPath.item])
+            }
+            return
+        case .cinematicHero(let items):
+            guard items.indices.contains(indexPath.item) else { return }
+            router.openCard(items[indexPath.item], playlist: items, from: self)
+            return
+        case .continueResume(let card):
+            router.openCard(card, playlist: [card], from: self)
+            return
+        default:
+            guard let card = section.card(at: indexPath.item) else { return }
+            router.openCard(card, playlist: section.playlist, from: self)
+        }
+    }
+
+    func collectionView(
+        _ collectionView: UICollectionView,
+        contextMenuConfigurationForItemAt indexPath: IndexPath,
+        point: CGPoint
+    ) -> UIContextMenuConfiguration? {
+        if (collectionView === channelCollectionView || collectionView === immersiveChannelCollectionView),
+           store.activeMode == .live,
+           channels.indices.contains(indexPath.item) {
+            let tab = channels[indexPath.item]
+            let canDelete = channels.count > 1
+            let hasHidden = !store.hiddenLiveChannels.isEmpty
+            guard canDelete || hasHidden else { return nil }
+            return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
+                guard let self else { return nil }
+                var actions: [UIAction] = []
+                if canDelete {
+                    actions.append(UIAction(
+                        title: "删除分组",
+                        image: UIImage(systemName: "trash"),
+                        attributes: .destructive
+                    ) { [weak self] _ in
+                        self?.deleteLiveChannelTab(tab)
+                    })
+                }
+                if hasHidden {
+                    actions.append(UIAction(
+                        title: "恢复已删除分组",
+                        image: UIImage(systemName: "arrow.counterclockwise")
+                    ) { [weak self] _ in
+                        guard let self else { return }
+                        self.store.restoreHiddenLiveChannels()
+                        ToastPresenter.show("已恢复全部直播分组", in: self)
+                    })
+                }
+                return UIMenu(title: tab.title, children: actions)
+            }
+        }
+
+        guard collectionView === self.collectionView,
+              sections.indices.contains(indexPath.section),
+              let card = sections[indexPath.section].card(at: indexPath.item) else {
+            return nil
+        }
+
+        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
+            guard let self else { return nil }
+            let collected = self.store.isCollected(card)
+
+            let detailAction = UIAction(title: "查看详情", image: UIImage(systemName: "info.circle")) { [weak self] _ in
+                guard let self else { return }
+                self.router.openDetail(for: card, from: self)
+            }
+
+            let collectAction = UIAction(
+                title: collected ? "移出收藏" : "加入收藏",
+                image: UIImage(systemName: collected ? "bookmark.slash" : "bookmark")
+            ) { [weak self] _ in
+                self?.toggleCollection(card)
+            }
+
+            let creatorAction = UIAction(
+                title: "查看创作者 · \(card.author)",
+                image: UIImage(systemName: "person.crop.circle")
+            ) { [weak self] _ in
+                guard let self else { return }
+                self.router.openCreator(of: card, from: self)
+            }
+
+            var children = [detailAction, collectAction, creatorAction]
+            if card.source == .fanqie, let key = self.currentFeedKey, key.mode == .fanqie, key.channelId == "recent" {
+                children.append(UIAction(
+                    title: Locale.preferredLanguages.first?.hasPrefix("zh") == false ? "Remove from Recently Read" : "从最近在读移除",
+                    image: UIImage(systemName: "trash"), attributes: .destructive
+                ) { [weak self] _ in
+                    self?.removeFanqieRecent(card, from: key)
+                })
+            }
+            if card.source == .hongguo, card.extra["isReservation"]?.boolValue == true {
+                let online = card.extra["reservationOnline"]?.boolValue == true
+                children.append(UIAction(
+                    title: online ? "从「已上线」移除" : "取消预约",
+                    image: UIImage(systemName: "calendar.badge.minus"),
+                    attributes: .destructive
+                ) { [weak self] _ in
+                    self?.deleteHongguoReservation(card)
+                })
+            }
+            return UIMenu(title: card.title, children: children)
+        }
+    }
+
+    func collectionView(
+        _ collectionView: UICollectionView,
+        layout collectionViewLayout: UICollectionViewLayout,
+        sizeForItemAt indexPath: IndexPath
+    ) -> CGSize {
+        guard channels.indices.contains(indexPath.item) else { return .zero }
+        let tab = channels[indexPath.item]
+        let immersive = collectionView === immersiveChannelCollectionView
+        let font = UIFont.systemFont(ofSize: immersive ? 16 : 15, weight: .semibold)
+        let width = ceil((tab.title as NSString).size(withAttributes: [.font: font]).width)
+        let padding: CGFloat = tab.kind == .inbox && dmUnread > 0 ? 28 : (immersive ? 8 : 10)
+        return CGSize(width: width + padding, height: 44)
+    }
+
+    func collectionView(
+        _ collectionView: UICollectionView,
+        layout collectionViewLayout: UICollectionViewLayout,
+        insetForSectionAt section: Int
+    ) -> UIEdgeInsets {
+        if collectionView === immersiveChannelCollectionView {
+            // Leading-aligned channel strip matching Douyin and browse top bar (#1269).
+            return UIEdgeInsets(top: 0, left: 2, bottom: 0, right: 6)
+        }
+        return UIEdgeInsets(top: 0, left: 2, bottom: 0, right: 6)
+    }
+}
+
+// MARK: - UICollectionViewDataSourcePrefetching
+
+extension BrowseViewController: UICollectionViewDataSourcePrefetching {
+    private func prefetchURLGroups(for indexPaths: [IndexPath]) -> (hero: [URL], cards: [URL]) {
+        var heroURLs: [URL] = []
+        var cardURLs: [URL] = []
+        var seen = Set<URL>()
+
+        func appendURL(_ url: URL?, isHero: Bool) {
+            guard let url, seen.insert(url).inserted else { return }
+            if isHero {
+                heroURLs.append(url)
+            } else {
+                cardURLs.append(url)
+            }
+        }
+
+        for indexPath in indexPaths {
+            guard sections.indices.contains(indexPath.section) else { continue }
+            let section = sections[indexPath.section]
+            if case .cinematicHero = section {
+                if let card = section.card(at: indexPath.item) {
+                    appendURL(card.coverURL, isHero: true)
+                    appendURL(card.authorAvatarURL, isHero: false)
+                }
+            } else if let card = section.card(at: indexPath.item) {
+                appendURL(card.coverURL, isHero: false)
+                appendURL(card.authorAvatarURL, isHero: false)
+            } else if case .diskRows(let rows) = section, rows.indices.contains(indexPath.item) {
+                switch rows[indexPath.item] {
+                case .disk(let card):
+                    appendURL(card.coverURL, isHero: false)
+                case .entry(let entry):
+                    appendURL(entry.coverURL, isHero: false)
+                case .up:
+                    break
+                }
+            }
+        }
+        return (heroURLs, cardURLs)
+    }
+
+    func collectionView(_ collectionView: UICollectionView, prefetchItemsAt indexPaths: [IndexPath]) {
+        guard collectionView === self.collectionView else { return }
+        let groups = prefetchURLGroups(for: indexPaths)
+        let scale = max(traitCollection.displayScale, 2.0)
+        let cardPixelSize = CGSize(width: 220 * scale, height: 300 * scale)
+        if !groups.hero.isEmpty {
+            let hero = groups.hero
+            Task {
+                await ImagePipeline.shared.prefetch(urls: hero, targetPixelSize: nil)
+            }
+        }
+        if !groups.cards.isEmpty {
+            let cards = groups.cards
+            Task {
+                await ImagePipeline.shared.prefetch(urls: cards, targetPixelSize: cardPixelSize)
+            }
+        }
+    }
+
+    func collectionView(_ collectionView: UICollectionView, cancelPrefetchingForItemsAt indexPaths: [IndexPath]) {
+        guard collectionView === self.collectionView else { return }
+        let groups = prefetchURLGroups(for: indexPaths)
+        let allURLs = groups.hero + groups.cards
+        guard !allURLs.isEmpty else { return }
+        Task {
+            await ImagePipeline.shared.cancelPrefetch(urls: allURLs)
+        }
+    }
+}
+
+// MARK: - UIGestureRecognizerDelegate (Browse Horizontal Channel Switching)
+
+extension BrowseViewController: UIGestureRecognizerDelegate {
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        guard gestureRecognizer === channelSwipeLeftGesture || gestureRecognizer === channelSwipeRightGesture else {
+            return true
+        }
+        guard channels.count > 1, let target = touch.view else { return false }
+
+        if gestureRecognizer === channelSwipeRightGesture,
+           (navigationController?.viewControllers.count ?? 0) > 1,
+           touch.location(in: view).x <= 32 {
+            return false
+        }
+
+        if let inbox { return target.isDescendant(of: inbox.view) }
+        if isShowingImmersiveSwipe { return target.isDescendant(of: immersiveStatusView) }
+        guard target.isDescendant(of: collectionView) else { return false }
+
+        // Ignore touches inside any orthogonal compositional shelf or nested horizontal scroll view (e.g. filter chips).
+        var cursor: UIView? = touch.view
+        while let current = cursor, current !== collectionView {
+            if current is UIScrollView {
+                return false
+            }
+            cursor = current.superview
+        }
+
+        let pointInCollection = touch.location(in: collectionView)
+        if let indexPath = collectionView.indexPathForItem(at: pointInCollection),
+           sections.indices.contains(indexPath.section),
+           sections[indexPath.section].isHorizontallyScrollable {
+            return false
+        }
+
+        return true
+    }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool {
+        guard gestureRecognizer === channelSwipeLeftGesture || gestureRecognizer === channelSwipeRightGesture else {
+            return false
+        }
+        return otherGestureRecognizer === collectionView.panGestureRecognizer || otherGestureRecognizer === inbox?.tableView.panGestureRecognizer
+    }
+}
+
+// MARK: - Color Blending Helper for Scroll-Driven Floating Chrome
+
+private extension UIColor {
+    static func blended(from start: UIColor, to end: UIColor, progress: CGFloat, traits: UITraitCollection) -> UIColor {
+        let t = min(max(progress, 0), 1)
+        var r1: CGFloat = 0, g1: CGFloat = 0, b1: CGFloat = 0, a1: CGFloat = 0
+        var r2: CGFloat = 0, g2: CGFloat = 0, b2: CGFloat = 0, a2: CGFloat = 0
+        start.resolvedColor(with: traits).getRed(&r1, green: &g1, blue: &b1, alpha: &a1)
+        end.resolvedColor(with: traits).getRed(&r2, green: &g2, blue: &b2, alpha: &a2)
+        return UIColor(
+            red: r1 + (r2 - r1) * t,
+            green: g1 + (g2 - g1) * t,
+            blue: b1 + (b2 - b1) * t,
+            alpha: a1 + (a2 - a1) * t
+        )
+    }
+}
+
+// MARK: - Clean Text-Underline Channel Tab Cell (Browse Hero-Adaptive & Immersive Overlay)
+
+@MainActor
+private final class ChannelTabCell: UICollectionViewCell {
+    static let reuseId = "ChannelTabCell"
+    private let badge = DMUnreadBadge()
+
+    enum Style {
+        case browseAdaptive(overlayProgress: CGFloat)
+        case immersive
+    }
+
+    private let titleLabel = UILabel()
+    private let indicatorBar = UIView()
+    private var indicatorWidthConstraint: NSLayoutConstraint!
+    private var indicatorBottomConstraint: NSLayoutConstraint!
+
+    private var currentSelected = false
+    private var currentAccent = Theme.accent(for: .douyin)
+    private var currentStyle: Style = .browseAdaptive(overlayProgress: 0)
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        contentView.backgroundColor = .clear
+
+        titleLabel.textAlignment = .center
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(titleLabel)
+
+        indicatorBar.layer.cornerRadius = 1.25
+        indicatorBar.layer.cornerCurve = .continuous
+        indicatorBar.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(indicatorBar)
+        badge.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(badge)
+        badge.leadingAnchor.constraint(equalTo: titleLabel.trailingAnchor, constant: -3).isActive = true
+        badge.centerYAnchor.constraint(equalTo: contentView.topAnchor, constant: 9).isActive = true
+
+        indicatorWidthConstraint = indicatorBar.widthAnchor.constraint(equalToConstant: 18)
+        indicatorBottomConstraint = indicatorBar.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -3)
+
+        NSLayoutConstraint.activate([
+            titleLabel.centerXAnchor.constraint(equalTo: contentView.centerXAnchor),
+            titleLabel.centerYAnchor.constraint(equalTo: contentView.centerYAnchor, constant: -1),
+
+            indicatorBar.centerXAnchor.constraint(equalTo: contentView.centerXAnchor),
+            indicatorWidthConstraint,
+            indicatorBar.heightAnchor.constraint(equalToConstant: 2.5),
+            indicatorBottomConstraint,
+        ])
+
+        observeUserInterfaceStyleChange { cell in
+            cell.applyStyle()
+        }
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func setUnread(_ count: Int) {
+        badge.count = count
+        let title = titleLabel.text ?? ""
+        let unread = Locale.preferredLanguages.first?.hasPrefix("zh") == false ? ", \(count) unread" : "，\(count) 条未读"
+        accessibilityLabel = count > 0 ? title + unread : title
+    }
+
+    func configure(title: String, selected: Bool, accent: UIColor, style: Style, unread: Int) {
+        titleLabel.text = title
+        isAccessibilityElement = true
+        accessibilityTraits = selected ? [.button, .selected] : .button
+        setUnread(unread)
+        currentSelected = selected
+        currentAccent = accent
+        currentStyle = style
+        applyStyle()
+    }
+
+    func updateOverlayProgress(_ progress: CGFloat) {
+        guard case .browseAdaptive = currentStyle else { return }
+        currentStyle = .browseAdaptive(overlayProgress: progress)
+        applyStyle()
+    }
+
+    private func applyStyle() {
+        switch currentStyle {
+        case .browseAdaptive(let progress):
+            let p = min(max(progress, 0), 1)
+            titleLabel.font = .systemFont(ofSize: currentSelected ? 15 : 14.5, weight: currentSelected ? .semibold : .medium)
+            if currentSelected {
+                titleLabel.textColor = .blended(from: .white, to: Theme.textPrimary, progress: p, traits: traitCollection)
+            } else {
+                titleLabel.textColor = .blended(
+                    from: UIColor(white: 1.0, alpha: 0.72),
+                    to: Theme.textSecondary,
+                    progress: p,
+                    traits: traitCollection
+                )
+            }
+
+            let shadowAlpha = Float(0.42 * (1.0 - p))
+            titleLabel.layer.shadowColor = UIColor.black.cgColor
+            titleLabel.layer.shadowOpacity = shadowAlpha
+            titleLabel.layer.shadowRadius = 3
+            titleLabel.layer.shadowOffset = CGSize(width: 0, height: 1)
+
+            indicatorBar.isHidden = !currentSelected
+            indicatorBar.backgroundColor = .blended(from: .white, to: currentAccent, progress: p, traits: traitCollection)
+            indicatorBar.layer.shadowColor = UIColor.black.cgColor
+            indicatorBar.layer.shadowOpacity = Float(0.32 * (1.0 - p))
+            indicatorBar.layer.shadowRadius = 2
+            indicatorBar.layer.shadowOffset = CGSize(width: 0, height: 1)
+            indicatorWidthConstraint.constant = 18
+            indicatorBottomConstraint.constant = -2
+
+        case .immersive:
+            titleLabel.font = .systemFont(ofSize: currentSelected ? 16.5 : 15.5, weight: currentSelected ? .bold : .medium)
+            titleLabel.textColor = currentSelected ? .white : UIColor(white: 1.0, alpha: 0.74)
+            titleLabel.layer.shadowColor = UIColor.black.cgColor
+            titleLabel.layer.shadowOpacity = 0.52
+            titleLabel.layer.shadowRadius = 3
+            titleLabel.layer.shadowOffset = CGSize(width: 0, height: 1)
+            indicatorBar.backgroundColor = .white
+            indicatorBar.isHidden = !currentSelected
+            indicatorBar.layer.shadowColor = UIColor.black.cgColor
+            indicatorBar.layer.shadowOpacity = 0.40
+            indicatorBar.layer.shadowRadius = 2
+            indicatorBar.layer.shadowOffset = CGSize(width: 0, height: 1)
+            indicatorWidthConstraint.constant = 20
+            indicatorBottomConstraint.constant = -4
+        }
+    }
+}
+
+// MARK: - Floating Mode Pill & Header Action Buttons (Scroll-Adaptive)
+
+@MainActor
+private final class FloatingModePillButton: UIControl {
+    private let glassView = LiquidGlassSurfaceView(variant: .clearOnMedia, isCapsule: true, interactive: true)
+    private let iconView = UIImageView()
+    private let titleLabel = UILabel()
+    private let accentDot = UIView()
+    private let chevronView = UIImageView()
+
+    private var overlayProgress: CGFloat = 0
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+
+        glassView.isUserInteractionEnabled = false
+        glassView.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(glassView)
+
+        let host = glassView.contentView
+
+        iconView.contentMode = .scaleAspectFit
+        iconView.applyContinuousCorners(6)
+        iconView.clipsToBounds = true
+        iconView.translatesAutoresizingMaskIntoConstraints = false
+
+        titleLabel.font = .systemFont(ofSize: 14, weight: .semibold)
+        titleLabel.lineBreakMode = .byTruncatingTail
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        accentDot.layer.cornerRadius = 2.5
+        accentDot.translatesAutoresizingMaskIntoConstraints = false
+
+        let chevCfg = UIImage.SymbolConfiguration(pointSize: 9.5, weight: .bold)
+        chevronView.image = UIImage(systemName: "chevron.down", withConfiguration: chevCfg)
+        chevronView.translatesAutoresizingMaskIntoConstraints = false
+
+        host.addSubview(iconView)
+        host.addSubview(titleLabel)
+        host.addSubview(accentDot)
+        host.addSubview(chevronView)
+
+        NSLayoutConstraint.activate([
+            heightAnchor.constraint(equalToConstant: 36),
+
+            glassView.topAnchor.constraint(equalTo: topAnchor),
+            glassView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            glassView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            glassView.bottomAnchor.constraint(equalTo: bottomAnchor),
+
+            iconView.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: 6),
+            iconView.centerYAnchor.constraint(equalTo: host.centerYAnchor),
+            iconView.widthAnchor.constraint(equalToConstant: 22),
+            iconView.heightAnchor.constraint(equalToConstant: 22),
+
+            titleLabel.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 7),
+            titleLabel.centerYAnchor.constraint(equalTo: host.centerYAnchor),
+
+            accentDot.leadingAnchor.constraint(equalTo: titleLabel.trailingAnchor, constant: 5),
+            accentDot.centerYAnchor.constraint(equalTo: host.centerYAnchor),
+            accentDot.widthAnchor.constraint(equalToConstant: 5),
+            accentDot.heightAnchor.constraint(equalToConstant: 5),
+
+            chevronView.leadingAnchor.constraint(equalTo: accentDot.trailingAnchor, constant: 4),
+            chevronView.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -10),
+            chevronView.centerYAnchor.constraint(equalTo: host.centerYAnchor),
+        ])
+
+        observeUserInterfaceStyleChange { view in
+            view.applyColors()
+        }
+        applyColors()
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        bounds.insetBy(dx: -4, dy: -5).contains(point)
+    }
+
+    override var isHighlighted: Bool {
+        didSet {
+            animateLiquidPress(isHighlighted, dimAlpha: 0.86)
+        }
+    }
+
+    var titleText: String? { titleLabel.text }
+
+    func configure(mode: ModeID) {
+        ModeIcon.apply(mode, to: iconView)
+        titleLabel.text = Self.displayTitle(for: mode)
+        accentDot.backgroundColor = Theme.accent(for: mode)
+        accessibilityLabel = "当前平台 \(mode.label)，点击切换"
+    }
+
+    static func displayTitle(for mode: ModeID) -> String {
+        mode == .hongguo ? mode.shortLabel : mode.label
+    }
+
+    func updateOverlayProgress(_ progress: CGFloat) {
+        overlayProgress = min(max(progress, 0), 1)
+        applyColors()
+    }
+
+    private func applyColors() {
+        let p = overlayProgress
+        let onHero = p < 0.5
+        glassView.variant = onHero ? .clearOnMedia : .tintedChrome
+        glassView.isImmersiveDark = onHero
+        glassView.showsShadow = onHero
+        titleLabel.textColor = .blended(from: .white, to: Theme.textPrimary, progress: p, traits: traitCollection)
+        chevronView.tintColor = .blended(
+            from: UIColor(white: 1.0, alpha: 0.84),
+            to: Theme.textSecondary,
+            progress: p,
+            traits: traitCollection
+        )
+    }
+}
+
+@MainActor
+private final class FloatingHeaderActionButton: UIControl {
+    var menuProvider: (() -> UIMenu?)?
+
+    private let glassView = LiquidGlassSurfaceView(variant: .clearOnMedia, isCapsule: true, interactive: true)
+    private let iconView = UIImageView()
+    private let titleLabel = UILabel()
+    private let stack = UIStackView()
+
+    private var leadingConstraint: NSLayoutConstraint!
+    private var trailingConstraint: NSLayoutConstraint!
+    private var minWidthConstraint: NSLayoutConstraint!
+    private var maxTitleWidthConstraint: NSLayoutConstraint?
+    private var overlayProgress: CGFloat = 0
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+
+        glassView.isUserInteractionEnabled = false
+        glassView.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(glassView)
+
+        let host = glassView.contentView
+
+        iconView.contentMode = .scaleAspectFit
+        iconView.translatesAutoresizingMaskIntoConstraints = false
+
+        titleLabel.font = .systemFont(ofSize: 12.5, weight: .semibold)
+        titleLabel.lineBreakMode = .byTruncatingTail
+        titleLabel.isHidden = true
+        titleLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        stack.axis = .horizontal
+        stack.alignment = .center
+        stack.spacing = 4
+        stack.isUserInteractionEnabled = false
+        stack.addArrangedSubview(iconView)
+        stack.addArrangedSubview(titleLabel)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        host.addSubview(stack)
+
+        leadingConstraint = stack.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: 8)
+        trailingConstraint = stack.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -8)
+        minWidthConstraint = widthAnchor.constraint(greaterThanOrEqualToConstant: 36)
+
+        NSLayoutConstraint.activate([
+            heightAnchor.constraint(equalToConstant: 36),
+            minWidthConstraint,
+
+            glassView.topAnchor.constraint(equalTo: topAnchor),
+            glassView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            glassView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            glassView.bottomAnchor.constraint(equalTo: bottomAnchor),
+
+            stack.centerXAnchor.constraint(equalTo: host.centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: host.centerYAnchor),
+            leadingConstraint,
+            trailingConstraint,
+        ])
+
+        observeUserInterfaceStyleChange { view in
+            view.applyColors()
+        }
+        isContextMenuInteractionEnabled = true
+        applyColors()
+    }
+
+    override func contextMenuInteraction(
+        _ interaction: UIContextMenuInteraction,
+        configurationForMenuAtLocation location: CGPoint
+    ) -> UIContextMenuConfiguration? {
+        guard let menu = menuProvider?() else { return nil }
+        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in menu }
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        bounds.insetBy(dx: -4, dy: -5).contains(point)
+    }
+
+    override var isHighlighted: Bool {
+        didSet {
+            animateLiquidPress(isHighlighted, dimAlpha: 0.84)
+        }
+    }
+
+    func configure(symbolName: String, title: String?, maxTitleWidth: CGFloat? = nil) {
+        let cfg = UIImage.SymbolConfiguration(pointSize: title == nil ? 15 : 13, weight: .semibold)
+        iconView.image = UIImage(systemName: symbolName, withConfiguration: cfg)
+        maxTitleWidthConstraint?.isActive = false
+        maxTitleWidthConstraint = nil
+        if let title, !title.isEmpty {
+            titleLabel.isHidden = false
+            titleLabel.text = title
+            leadingConstraint.constant = 12
+            trailingConstraint.constant = -12
+            if let maxTitleWidth {
+                let c = titleLabel.widthAnchor.constraint(lessThanOrEqualToConstant: maxTitleWidth)
+                c.isActive = true
+                maxTitleWidthConstraint = c
+            }
+        } else {
+            titleLabel.isHidden = true
+            titleLabel.text = nil
+            leadingConstraint.constant = 8
+            trailingConstraint.constant = -8
+        }
+    }
+
+    func updateOverlayProgress(_ progress: CGFloat) {
+        overlayProgress = min(max(progress, 0), 1)
+        applyColors()
+    }
+
+    private func applyColors() {
+        let p = overlayProgress
+        let onHero = p < 0.5
+        glassView.variant = onHero ? .clearOnMedia : .tintedChrome
+        glassView.isImmersiveDark = onHero
+        glassView.showsShadow = onHero
+        let ink = UIColor.blended(from: .white, to: Theme.textPrimary, progress: p, traits: traitCollection)
+        iconView.tintColor = ink
+        titleLabel.textColor = ink
+    }
+}
+
+// MARK: - Immersive Overlay Mode Pill & Top Legibility Scrim
+
+@MainActor
+private final class ImmersiveModePillButton: UIControl {
+    private let glassView = LiquidGlassSurfaceView(variant: .clearOnMedia, isCapsule: true, interactive: true)
+    private let iconView = UIImageView()
+    private let titleLabel = UILabel()
+    private let chevronView = UIImageView()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+
+        glassView.isImmersiveDark = true
+        glassView.showsShadow = false
+        glassView.isUserInteractionEnabled = false
+        glassView.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(glassView)
+
+        let host = glassView.contentView
+
+        iconView.contentMode = .scaleAspectFit
+        iconView.applyContinuousCorners(5.5)
+        iconView.clipsToBounds = true
+        iconView.translatesAutoresizingMaskIntoConstraints = false
+
+        titleLabel.font = .systemFont(ofSize: 13.5, weight: .semibold)
+        titleLabel.textColor = .white
+        titleLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        let chevCfg = UIImage.SymbolConfiguration(pointSize: 9.5, weight: .bold)
+        chevronView.image = UIImage(systemName: "chevron.down", withConfiguration: chevCfg)
+        chevronView.tintColor = UIColor(white: 1.0, alpha: 0.78)
+        chevronView.translatesAutoresizingMaskIntoConstraints = false
+
+        host.addSubview(iconView)
+        host.addSubview(titleLabel)
+        host.addSubview(chevronView)
+
+        NSLayoutConstraint.activate([
+            heightAnchor.constraint(equalToConstant: 36),
+
+            glassView.topAnchor.constraint(equalTo: topAnchor),
+            glassView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            glassView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            glassView.bottomAnchor.constraint(equalTo: bottomAnchor),
+
+            iconView.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: 6),
+            iconView.centerYAnchor.constraint(equalTo: host.centerYAnchor),
+            iconView.widthAnchor.constraint(equalToConstant: 22),
+            iconView.heightAnchor.constraint(equalToConstant: 22),
+
+            titleLabel.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 6),
+            titleLabel.centerYAnchor.constraint(equalTo: host.centerYAnchor),
+
+            chevronView.leadingAnchor.constraint(equalTo: titleLabel.trailingAnchor, constant: 4),
+            chevronView.trailingAnchor.constraint(equalTo: host.trailingAnchor, constant: -10),
+            chevronView.centerYAnchor.constraint(equalTo: host.centerYAnchor),
+        ])
+
+        enablePadPointerInteraction(style: .highlight)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        bounds.insetBy(dx: -4, dy: -6).contains(point)
+    }
+
+    override var isHighlighted: Bool {
+        didSet {
+            animateLiquidPress(isHighlighted, dimAlpha: 0.86)
+        }
+    }
+
+    var titleText: String? { titleLabel.text }
+
+    func configure(mode: ModeID) {
+        ModeIcon.apply(mode, to: iconView)
+        titleLabel.text = mode.shortLabel
+        accessibilityLabel = "当前平台 \(mode.label)，点击切换"
+    }
+}
+
+@MainActor
+private final class TopGradientScrimView: UIView {
+    private let gradientLayer = CAGradientLayer()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        gradientLayer.colors = [
+            UIColor.black.withAlphaComponent(0.64).cgColor,
+            UIColor.black.withAlphaComponent(0.32).cgColor,
+            UIColor.clear.cgColor,
+        ]
+        gradientLayer.locations = [0.0, 0.56, 1.0]
+        layer.addSublayer(gradientLayer)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        gradientLayer.frame = bounds
+    }
+}
+
+@MainActor
+private final class BottomTabVeilView: UIView {
+    private let gradientLayer = CAGradientLayer()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        isUserInteractionEnabled = false
+        layer.addSublayer(gradientLayer)
+        observeUserInterfaceStyleChange { view in
+            view.updateColors()
+        }
+        updateColors()
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        gradientLayer.frame = bounds
+        CATransaction.commit()
+    }
+
+    func updateColors() {
+        let resolved = Theme.canvas.resolvedColor(with: traitCollection)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        gradientLayer.colors = [
+            resolved.withAlphaComponent(0.0).cgColor,
+            resolved.withAlphaComponent(0.32).cgColor,
+            resolved.withAlphaComponent(0.68).cgColor,
+            resolved.withAlphaComponent(0.86).cgColor,
+        ]
+        gradientLayer.locations = [0.0, 0.38, 0.72, 1.0]
+        CATransaction.commit()
+    }
+}
+
+// MARK: - Inline Contextual Cells (Server Filter Chips, Compact Resume Strip & Multi-Live Callout)
+
+/// One server filter group as a horizontal chip row.
+@MainActor
+private final class FilterChipBarCell: UICollectionViewCell {
+    static let reuseId = "FilterChipBarCell"
+
+    /// The 筛选 button that folds the rows below the first.
+    struct Toggle {
+        let expanded: Bool
+        /// Folded rows set to something other than their first option.
+        let activeCount: Int
+        let action: () -> Void
+    }
+
+    private let scrollView = UIScrollView()
+    private let chipStack = UIStackView()
+    private let toggleButton = UIButton(type: .system)
+    private var scrollTrailingToToggle: NSLayoutConstraint!
+    private var scrollTrailingToEdge: NSLayoutConstraint!
+    private var options: [FilterOptionItem] = []
+    private var onSelect: ((String) -> Void)?
+    private var onToggle: (() -> Void)?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        contentView.backgroundColor = .clear
+
+        scrollView.showsHorizontalScrollIndicator = false
+        scrollView.alwaysBounceHorizontal = true
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(scrollView)
+
+        chipStack.axis = .horizontal
+        chipStack.spacing = 6
+        chipStack.alignment = .center
+        chipStack.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.addSubview(chipStack)
+
+        toggleButton.isHidden = true
+        toggleButton.setContentHuggingPriority(.required, for: .horizontal)
+        toggleButton.setContentCompressionResistancePriority(.required, for: .horizontal)
+        toggleButton.addTarget(self, action: #selector(didTapToggle), for: .touchUpInside)
+        toggleButton.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(toggleButton)
+
+        scrollTrailingToToggle = scrollView.trailingAnchor.constraint(equalTo: toggleButton.leadingAnchor)
+        scrollTrailingToEdge = scrollView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor)
+
+        NSLayoutConstraint.activate([
+            scrollView.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 4),
+            scrollView.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -4),
+            scrollView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            scrollTrailingToEdge,
+
+            toggleButton.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -Theme.Space.md),
+            toggleButton.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+
+            chipStack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor),
+            chipStack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor),
+            chipStack.leadingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.leadingAnchor, constant: Theme.Space.lg),
+            chipStack.trailingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.trailingAnchor, constant: -Theme.Space.lg),
+            chipStack.heightAnchor.constraint(equalTo: scrollView.frameLayoutGuide.heightAnchor),
+        ])
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func configure(
+        group: FilterGroupItem?,
+        selectedValue: String,
+        accent: UIColor,
+        toggle: Toggle?,
+        onSelect: @escaping (String) -> Void
+    ) {
+        self.onSelect = onSelect
+        onToggle = toggle?.action
+        toggleButton.isHidden = toggle == nil
+        // Off before on, so the two trailing pins never hold at once.
+        let pin = toggle == nil ? scrollTrailingToEdge! : scrollTrailingToToggle!
+        let unpin = toggle == nil ? scrollTrailingToToggle! : scrollTrailingToEdge!
+        unpin.isActive = false
+        pin.isActive = true
+        if let toggle {
+            var cfg = UIButton.Configuration.plain()
+            cfg.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 8, bottom: 4, trailing: 0)
+            cfg.imagePlacement = .trailing
+            cfg.imagePadding = 2
+            cfg.image = UIImage(
+                systemName: toggle.expanded ? "chevron.up" : "chevron.down",
+                withConfiguration: UIImage.SymbolConfiguration(pointSize: 10, weight: .semibold)
+            )
+            let title = toggle.activeCount > 0 && !toggle.expanded ? "筛选·\(toggle.activeCount)" : "筛选"
+            cfg.attributedTitle = AttributedString(title, attributes: AttributeContainer([
+                .font: UIFont.systemFont(ofSize: 12.5, weight: .medium),
+            ]))
+            cfg.baseForegroundColor = toggle.activeCount > 0 || toggle.expanded ? accent : Theme.textSecondary
+            toggleButton.configuration = cfg
+        }
+
+        let newOptions = group?.options ?? []
+        if newOptions != options {
+            options = newOptions
+            chipStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+            for (index, option) in options.enumerated() {
+                let button = InlineFilterButton(title: option.label.isEmpty ? "全部" : option.label, dotColor: nil)
+                button.tag = index
+                button.addTarget(self, action: #selector(didTapOption(_:)), for: .touchUpInside)
+                chipStack.addArrangedSubview(button)
+            }
+        }
+        for case let button as InlineFilterButton in chipStack.arrangedSubviews {
+            button.configure(selected: options[button.tag].value == selectedValue, accent: accent)
+        }
+    }
+
+    @objc private func didTapOption(_ sender: UIControl) {
+        guard options.indices.contains(sender.tag) else { return }
+        onSelect?(options[sender.tag].value)
+    }
+
+    @objc private func didTapToggle() {
+        onToggle?()
+    }
+}
+
+/// Quiet 58pt single-row resume strip for the current mode's most recent item; dismissible per session.
+@MainActor
+private final class ContinueResumeStripCell: UICollectionViewCell {
+    static let reuseId = "ContinueResumeStripCell"
+
+    private let cardContainer = UIView()
+    private let thumbView = MediaArtworkView()
+    private var thumbWidthConstraint: NSLayoutConstraint!
+    private var thumbHeightConstraint: NSLayoutConstraint!
+    private let progressTrack = UIView()
+    private let progressFill = UIView()
+    private var progressFillWidth: NSLayoutConstraint!
+
+    private let textStack = UIStackView()
+    private let eyebrowLabel = UILabel()
+    private let titleLabel = UILabel()
+    private let playBadge = UIImageView()
+    private let dismissButton = UIButton(type: .system)
+    private var onDismiss: (() -> Void)?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        contentView.backgroundColor = .clear
+
+        cardContainer.applyCardChrome(cornerRadius: 14)
+        cardContainer.clipsToBounds = true
+        cardContainer.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(cardContainer)
+
+        thumbView.applyContinuousCorners(7)
+        thumbView.clipsToBounds = true
+        thumbView.translatesAutoresizingMaskIntoConstraints = false
+        cardContainer.addSubview(thumbView)
+
+        progressTrack.backgroundColor = Theme.hairline
+        progressTrack.translatesAutoresizingMaskIntoConstraints = false
+        cardContainer.addSubview(progressTrack)
+
+        progressFill.translatesAutoresizingMaskIntoConstraints = false
+        progressTrack.addSubview(progressFill)
+
+        eyebrowLabel.font = Theme.Font.tabularMeta(size: 11, weight: .semibold)
+        eyebrowLabel.numberOfLines = 1
+        eyebrowLabel.lineBreakMode = .byTruncatingTail
+
+        titleLabel.font = .systemFont(ofSize: 13.5, weight: .semibold)
+        titleLabel.textColor = Theme.textPrimary
+        titleLabel.numberOfLines = 1
+        titleLabel.lineBreakMode = .byTruncatingTail
+
+        textStack.axis = .vertical
+        textStack.alignment = .leading
+        textStack.spacing = 2
+        textStack.addArrangedSubview(eyebrowLabel)
+        textStack.addArrangedSubview(titleLabel)
+        textStack.translatesAutoresizingMaskIntoConstraints = false
+        cardContainer.addSubview(textStack)
+
+        playBadge.contentMode = .center
+        playBadge.layer.cornerRadius = 14
+        playBadge.clipsToBounds = true
+        playBadge.translatesAutoresizingMaskIntoConstraints = false
+        cardContainer.addSubview(playBadge)
+
+        let closeCfg = UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold)
+        dismissButton.setImage(UIImage(systemName: "xmark", withConfiguration: closeCfg), for: .normal)
+        dismissButton.tintColor = Theme.textTertiary
+        dismissButton.accessibilityLabel = "隐藏继续观看"
+        dismissButton.addTarget(self, action: #selector(didTapDismiss), for: .touchUpInside)
+        dismissButton.translatesAutoresizingMaskIntoConstraints = false
+        cardContainer.addSubview(dismissButton)
+
+        thumbWidthConstraint = thumbView.widthAnchor.constraint(equalToConstant: 44)
+        thumbHeightConstraint = thumbView.heightAnchor.constraint(equalToConstant: 34)
+        progressFillWidth = progressFill.widthAnchor.constraint(equalTo: progressTrack.widthAnchor, multiplier: 0.01)
+
+        NSLayoutConstraint.activate([
+            cardContainer.topAnchor.constraint(equalTo: contentView.topAnchor),
+            cardContainer.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            cardContainer.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+            cardContainer.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+
+            thumbView.leadingAnchor.constraint(equalTo: cardContainer.leadingAnchor, constant: 10),
+            thumbView.centerYAnchor.constraint(equalTo: cardContainer.centerYAnchor, constant: -1),
+            thumbWidthConstraint,
+            thumbHeightConstraint,
+
+            textStack.leadingAnchor.constraint(equalTo: thumbView.trailingAnchor, constant: 10),
+            textStack.trailingAnchor.constraint(lessThanOrEqualTo: playBadge.leadingAnchor, constant: -10),
+            textStack.centerYAnchor.constraint(equalTo: cardContainer.centerYAnchor, constant: -1),
+
+            playBadge.trailingAnchor.constraint(equalTo: dismissButton.leadingAnchor, constant: -4),
+            playBadge.centerYAnchor.constraint(equalTo: cardContainer.centerYAnchor),
+            playBadge.widthAnchor.constraint(equalToConstant: 28),
+            playBadge.heightAnchor.constraint(equalToConstant: 28),
+
+            dismissButton.trailingAnchor.constraint(equalTo: cardContainer.trailingAnchor, constant: -6),
+            dismissButton.centerYAnchor.constraint(equalTo: cardContainer.centerYAnchor),
+            dismissButton.widthAnchor.constraint(equalToConstant: 30),
+            dismissButton.heightAnchor.constraint(equalToConstant: 30),
+
+            progressTrack.leadingAnchor.constraint(equalTo: cardContainer.leadingAnchor),
+            progressTrack.trailingAnchor.constraint(equalTo: cardContainer.trailingAnchor),
+            progressTrack.bottomAnchor.constraint(equalTo: cardContainer.bottomAnchor),
+            progressTrack.heightAnchor.constraint(equalToConstant: 2),
+
+            progressFill.leadingAnchor.constraint(equalTo: progressTrack.leadingAnchor),
+            progressFill.topAnchor.constraint(equalTo: progressTrack.topAnchor),
+            progressFill.bottomAnchor.constraint(equalTo: progressTrack.bottomAnchor),
+            progressFillWidth,
+        ])
+
+        observeUserInterfaceStyleChange { cell in
+            cell.cardContainer.applyCardChrome(cornerRadius: 14)
+        }
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override var isHighlighted: Bool {
+        didSet {
+            UIView.animate(withDuration: 0.14) {
+                self.cardContainer.transform = self.isHighlighted ? CGAffineTransform(scaleX: 0.985, y: 0.985) : .identity
+            }
+        }
+    }
+
+    func configure(with card: MediaCard, accent: UIColor, onDismiss: @escaping () -> Void) {
+        self.onDismiss = onDismiss
+
+        if card.aspect == .landscape {
+            thumbWidthConstraint.constant = 52
+            thumbHeightConstraint.constant = 32
+        } else if card.aspect == .square {
+            thumbWidthConstraint.constant = 36
+            thumbHeightConstraint.constant = 36
+        } else {
+            thumbWidthConstraint.constant = 30
+            thumbHeightConstraint.constant = 40
+        }
+
+        thumbView.configure(
+            mood: card.artworkMood,
+            monogram: card.artworkMonogram,
+            showBottomScrim: false,
+            coverURL: card.coverURL
+        )
+
+        var metaParts: [String] = ["继续观看"]
+        if card.source.isReaderMode {
+            metaParts = ["继续阅读", "第 \(max(1, card.episode)) 章"]
+        } else if card.source.isComicMode {
+            metaParts = ["继续阅读", "第 \(max(1, card.episode)) 话"]
+        } else if card.source.isAudioMode {
+            metaParts = ["继续收听", "第 \(max(1, card.episode)) 期"]
+        } else {
+            if let label = card.extra["episodeLabel"]?.stringValue {
+                metaParts.append(label)
+            } else if card.totalEpisodes > 1 || card.episode > 1 {
+                metaParts.append("第 \(max(1, card.episode)) 集")
+            }
+            if card.progressSec > 0 {
+                metaParts.append(MediaFormat.clock(card.progressSec))
+            }
+        }
+        eyebrowLabel.text = metaParts.joined(separator: " · ")
+        eyebrowLabel.textColor = accent
+        titleLabel.text = card.title
+
+        let symbol = (card.source.isReaderMode || card.source.isComicMode) ? "book.fill" : (card.source.isAudioMode ? "headphones" : "play.fill")
+        let cfg = UIImage.SymbolConfiguration(pointSize: 11, weight: .bold)
+        playBadge.image = UIImage(systemName: symbol, withConfiguration: cfg)
+        playBadge.tintColor = accent
+        playBadge.backgroundColor = accent.withAlphaComponent(0.14)
+
+        let fraction = max(0.04, min(1.0, card.progressFraction))
+        progressTrack.isHidden = card.progressFraction <= 0.005
+        progressFill.backgroundColor = accent
+        progressFillWidth.isActive = false
+        progressFillWidth = progressFill.widthAnchor.constraint(equalTo: progressTrack.widthAnchor, multiplier: fraction)
+        progressFillWidth.isActive = true
+    }
+
+    @objc private func didTapDismiss() {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        onDismiss?()
+    }
+}
+
+/// Loading, empty or failed: a message and, for a failure, the button that fixes it.
+@MainActor
+private final class BrowseStatusView: UIView {
+    private let spinner = UIActivityIndicatorView(style: .medium)
+    private let messageLabel = UILabel()
+    private let actionButton = UIButton(type: .system)
+    private var action: CoreErrorAction = .retry
+    private var onAction: ((CoreErrorAction) -> Void)?
+
+    var lightContent = false {
+        didSet { messageLabel.textColor = lightContent ? UIColor(white: 1, alpha: 0.78) : Theme.textSecondary }
+    }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        messageLabel.font = .systemFont(ofSize: 14, weight: .medium)
+        messageLabel.textColor = Theme.textSecondary
+        messageLabel.textAlignment = .center
+        messageLabel.numberOfLines = 0
+
+        var config = UIButton.Configuration.filled()
+        config.cornerStyle = .capsule
+        config.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 18, bottom: 8, trailing: 18)
+        actionButton.configuration = config
+        actionButton.addTarget(self, action: #selector(didTapAction), for: .touchUpInside)
+
+        let stack = UIStackView(arrangedSubviews: [spinner, messageLabel, actionButton])
+        stack.axis = .vertical
+        stack.alignment = .center
+        stack.spacing = 12
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.centerXAnchor.constraint(equalTo: centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: centerYAnchor),
+            stack.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 24),
+            stack.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -24),
+        ])
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func configure(status: BrowseViewController.BrowseStatus, accent: UIColor, onAction: @escaping (CoreErrorAction) -> Void) {
+        self.onAction = onAction
+        let spinning: Bool
+        let message: String
+        var actionTitle: String?
+        switch status {
+        case .loading:
+            (spinning, message) = (true, "正在加载…")
+        case .loadingMore:
+            (spinning, message) = (true, "")
+        case .empty(let text):
+            (spinning, message, action, actionTitle) = (false, text, .retry, "刷新")
+        case .noLiveRooms:
+            (spinning, message, actionTitle) = (
+                false,
+                "还没有开播的关注主播\n粘贴虎牙、斗鱼、B 站、抖音、Twitch 的直播间链接或房间号来关注，或到「虎牙热门」「Twitch热门」等频道逛逛",
+                "粘贴链接添加主播"
+            )
+        case .noComicSources(let text):
+            (spinning, message, actionTitle) = (false, text, "漫源管理")
+        case .noPluginSettings(let text):
+            (spinning, message, actionTitle) = (false, text, "插件设置")
+        case .failed(let text, let failureAction):
+            (spinning, message, action) = (false, text, failureAction)
+            switch failureAction {
+            case .login: actionTitle = "去登录"
+            case .proxy: actionTitle = "配置代理"
+            case .companion: actionTitle = "连接伴侣"
+            default: actionTitle = "重试"
+            }
+        }
+        spinner.isHidden = !spinning
+        if spinning { spinner.startAnimating() } else { spinner.stopAnimating() }
+        spinner.color = lightContent ? .white : Theme.textSecondary
+        messageLabel.text = message
+        messageLabel.isHidden = message.isEmpty
+        actionButton.isHidden = actionTitle == nil
+        if let actionTitle {
+            actionButton.configuration?.title = actionTitle
+            actionButton.configuration?.baseBackgroundColor = accent
+            actionButton.configuration?.baseForegroundColor = .white
+        }
+    }
+
+    @objc private func didTapAction() {
+        onAction?(action)
+    }
+}
+
+@MainActor
+private final class BrowseStatusCell: UICollectionViewCell {
+    static let reuseId = "BrowseStatusCell"
+    let statusView = BrowseStatusView()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        statusView.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(statusView)
+        NSLayoutConstraint.activate([
+            statusView.topAnchor.constraint(equalTo: contentView.topAnchor),
+            statusView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            statusView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+            statusView.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+        ])
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+}
+
+@MainActor
+private final class MultiLiveCalloutCell: UICollectionViewCell {
+    static let reuseId = "MultiLiveCalloutCell"
+
+    private let banner = MultiLiveBannerControl()
+    private var tapHandler: (() -> Void)?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        contentView.backgroundColor = .clear
+
+        banner.translatesAutoresizingMaskIntoConstraints = false
+        banner.addTarget(self, action: #selector(didTapBanner), for: .touchUpInside)
+        contentView.addSubview(banner)
+
+        NSLayoutConstraint.activate([
+            banner.topAnchor.constraint(equalTo: contentView.topAnchor),
+            banner.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            banner.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+            banner.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+        ])
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func configure(accent: UIColor, onTap: @escaping () -> Void) {
+        tapHandler = onTap
+        banner.configure(accent: accent)
+    }
+
+    @objc private func didTapBanner() {
+        tapHandler?()
+    }
+}
+
+@MainActor
+private final class InlineFilterButton: UIControl {
+    private let dotView = UIView()
+    private let titleLabel = UILabel()
+    private let dotColor: UIColor?
+    private var isActiveOption = false
+    private var optionAccent = Theme.accent(for: .hongguo)
+
+    init(title: String, dotColor: UIColor?) {
+        self.dotColor = dotColor
+        super.init(frame: .zero)
+        applyContinuousCorners(13)
+
+        dotView.layer.cornerRadius = 3
+        dotView.isHidden = dotColor == nil
+        dotView.backgroundColor = dotColor
+        dotView.translatesAutoresizingMaskIntoConstraints = false
+
+        titleLabel.text = title
+        titleLabel.font = .systemFont(ofSize: 12.5, weight: .medium)
+        titleLabel.textColor = Theme.textSecondary
+
+        let stack = UIStackView(arrangedSubviews: [dotView, titleLabel])
+        stack.axis = .horizontal
+        stack.alignment = .center
+        stack.spacing = 5
+        stack.isUserInteractionEnabled = false
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+
+        NSLayoutConstraint.activate([
+            heightAnchor.constraint(equalToConstant: 26),
+            dotView.widthAnchor.constraint(equalToConstant: 6),
+            dotView.heightAnchor.constraint(equalToConstant: 6),
+
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+            stack.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
+
+        observeUserInterfaceStyleChange { view in
+            view.updateAppearance()
+        }
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override var isHighlighted: Bool {
+        didSet {
+            alpha = isHighlighted ? 0.72 : 1.0
+        }
+    }
+
+    func configure(selected: Bool, accent: UIColor) {
+        isActiveOption = selected
+        optionAccent = accent
+        updateAppearance()
+    }
+
+    private func updateAppearance() {
+        layer.borderWidth = 0
+        if isActiveOption {
+            let resolved = optionAccent.resolvedColor(with: traitCollection)
+            backgroundColor = resolved.withAlphaComponent(0.12)
+            titleLabel.textColor = optionAccent
+            titleLabel.font = .systemFont(ofSize: 12.5, weight: .semibold)
+        } else {
+            backgroundColor = .clear
+            titleLabel.textColor = Theme.textSecondary
+            titleLabel.font = .systemFont(ofSize: 12.5, weight: .medium)
+        }
+    }
+}
+
+// MARK: - MyLive Quick 2x2 Banner Pill
+
+@MainActor
+private final class MultiLiveBannerControl: UIControl {
+    private let pillContainer = UIView()
+    private let iconView = UIImageView()
+    private let titleLabel = UILabel()
+    private let subtitleLabel = UILabel()
+    private let chevronView = UIImageView()
+    private var currentAccent = Theme.accent(for: .live)
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+
+        pillContainer.isUserInteractionEnabled = false
+        pillContainer.applyContinuousCorners(13)
+        pillContainer.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(pillContainer)
+
+        let cfg = UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold)
+        iconView.image = UIImage(systemName: "square.grid.2x2.fill", withConfiguration: cfg)
+        iconView.translatesAutoresizingMaskIntoConstraints = false
+
+        titleLabel.text = "2×2 多宫格同播"
+        titleLabel.font = .systemFont(ofSize: 13.5, weight: .semibold)
+        titleLabel.textColor = Theme.textPrimary
+        titleLabel.setContentHuggingPriority(.required, for: .horizontal)
+        titleLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        subtitleLabel.text = "四路直播同屏 · 点击任意格一键切音轨"
+        subtitleLabel.font = Theme.Font.meta()
+        subtitleLabel.textColor = Theme.textSecondary
+        subtitleLabel.lineBreakMode = .byTruncatingTail
+        subtitleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        let textStack = UIStackView(arrangedSubviews: [titleLabel, subtitleLabel])
+        textStack.axis = .horizontal
+        textStack.spacing = 8
+        textStack.alignment = .center
+        textStack.translatesAutoresizingMaskIntoConstraints = false
+
+        let chevCfg = UIImage.SymbolConfiguration(pointSize: 11.5, weight: .semibold)
+        chevronView.image = UIImage(systemName: "chevron.right", withConfiguration: chevCfg)
+        chevronView.translatesAutoresizingMaskIntoConstraints = false
+
+        pillContainer.addSubview(iconView)
+        pillContainer.addSubview(textStack)
+        pillContainer.addSubview(chevronView)
+
+        NSLayoutConstraint.activate([
+            heightAnchor.constraint(equalToConstant: 52),
+
+            pillContainer.topAnchor.constraint(equalTo: topAnchor, constant: 4),
+            pillContainer.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Theme.Space.lg),
+            pillContainer.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Theme.Space.lg),
+            pillContainer.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -4),
+
+            iconView.leadingAnchor.constraint(equalTo: pillContainer.leadingAnchor, constant: 12),
+            iconView.centerYAnchor.constraint(equalTo: pillContainer.centerYAnchor),
+
+            textStack.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 8),
+            textStack.centerYAnchor.constraint(equalTo: pillContainer.centerYAnchor),
+            textStack.trailingAnchor.constraint(lessThanOrEqualTo: chevronView.leadingAnchor, constant: -8),
+
+            chevronView.trailingAnchor.constraint(equalTo: pillContainer.trailingAnchor, constant: -12),
+            chevronView.centerYAnchor.constraint(equalTo: pillContainer.centerYAnchor),
+        ])
+
+        observeUserInterfaceStyleChange { view in
+            view.updateAppearance()
+        }
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override var isHighlighted: Bool {
+        didSet {
+            UIView.animate(withDuration: 0.14) {
+                self.pillContainer.transform = self.isHighlighted ? CGAffineTransform(scaleX: 0.985, y: 0.985) : .identity
+            }
+        }
+    }
+
+    func configure(accent: UIColor) {
+        currentAccent = accent
+        updateAppearance()
+    }
+
+    private func updateAppearance() {
+        let resolved = currentAccent.resolvedColor(with: traitCollection)
+        let scale = max(traitCollection.displayScale, 2.0)
+        pillContainer.backgroundColor = resolved.withAlphaComponent(0.11)
+        pillContainer.layer.borderWidth = 1.0 / scale
+        pillContainer.layer.borderColor = resolved.withAlphaComponent(0.28).cgColor
+        iconView.tintColor = currentAccent
+        titleLabel.textColor = currentAccent
+        chevronView.tintColor = currentAccent
+    }
+}
+
+// MARK: - TVBox Inline Source Row Cell (when TVBox "网盘" channel is selected)
+
+@MainActor
+private final class BrowseSourceRowCell: UICollectionViewCell {
+    static let reuseId = "BrowseSourceRowCell"
+
+    private let cardContainer = UIView()
+    private let iconBadge = UIView()
+    private let iconView = UIImageView()
+    private let titleLabel = UILabel()
+    private let urlLabel = UILabel()
+    private let statusDot = UIView()
+    private let statusLabel = UILabel()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        contentView.backgroundColor = .clear
+
+        cardContainer.backgroundColor = Theme.surface
+        cardContainer.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(cardContainer)
+
+        iconBadge.backgroundColor = Theme.accent(for: .tvbox).withAlphaComponent(0.12)
+        iconBadge.applyContinuousCorners(10)
+        iconBadge.translatesAutoresizingMaskIntoConstraints = false
+        cardContainer.addSubview(iconBadge)
+
+        let cfg = UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)
+        iconView.image = UIImage(systemName: "externaldrive.connected.to.line.below", withConfiguration: cfg)
+        iconView.tintColor = Theme.accent(for: .tvbox)
+        iconView.translatesAutoresizingMaskIntoConstraints = false
+        iconBadge.addSubview(iconView)
+
+        titleLabel.font = .systemFont(ofSize: 15, weight: .semibold)
+        titleLabel.textColor = Theme.textPrimary
+
+        urlLabel.font = Theme.Font.tabularMeta(size: 12, weight: .regular)
+        urlLabel.textColor = Theme.textSecondary
+        urlLabel.lineBreakMode = .byTruncatingMiddle
+
+        let textStack = UIStackView(arrangedSubviews: [titleLabel, urlLabel])
+        textStack.axis = .vertical
+        textStack.spacing = 3
+        textStack.translatesAutoresizingMaskIntoConstraints = false
+        cardContainer.addSubview(textStack)
+
+        statusDot.layer.cornerRadius = 3.5
+        statusDot.translatesAutoresizingMaskIntoConstraints = false
+
+        statusLabel.font = Theme.Font.meta()
+        statusLabel.setContentHuggingPriority(.required, for: .horizontal)
+
+        let statusStack = UIStackView(arrangedSubviews: [statusDot, statusLabel])
+        statusStack.axis = .horizontal
+        statusStack.alignment = .center
+        statusStack.spacing = 5
+        statusStack.translatesAutoresizingMaskIntoConstraints = false
+        cardContainer.addSubview(statusStack)
+
+        NSLayoutConstraint.activate([
+            cardContainer.topAnchor.constraint(equalTo: contentView.topAnchor),
+            cardContainer.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            cardContainer.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+            cardContainer.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+
+            iconBadge.leadingAnchor.constraint(equalTo: cardContainer.leadingAnchor, constant: 12),
+            iconBadge.centerYAnchor.constraint(equalTo: cardContainer.centerYAnchor),
+            iconBadge.widthAnchor.constraint(equalToConstant: 38),
+            iconBadge.heightAnchor.constraint(equalToConstant: 38),
+
+            iconView.centerXAnchor.constraint(equalTo: iconBadge.centerXAnchor),
+            iconView.centerYAnchor.constraint(equalTo: iconBadge.centerYAnchor),
+
+            textStack.topAnchor.constraint(equalTo: cardContainer.topAnchor, constant: 14),
+            textStack.bottomAnchor.constraint(equalTo: cardContainer.bottomAnchor, constant: -14),
+            textStack.leadingAnchor.constraint(equalTo: iconBadge.trailingAnchor, constant: 12),
+            textStack.trailingAnchor.constraint(lessThanOrEqualTo: statusStack.leadingAnchor, constant: -10),
+
+            statusDot.widthAnchor.constraint(equalToConstant: 7),
+            statusDot.heightAnchor.constraint(equalToConstant: 7),
+
+            statusStack.trailingAnchor.constraint(equalTo: cardContainer.trailingAnchor, constant: -14),
+            statusStack.centerYAnchor.constraint(equalTo: cardContainer.centerYAnchor),
+        ])
+
+        observeUserInterfaceStyleChange { cell in
+            cell.cardContainer.applyCardChrome(cornerRadius: Theme.Radius.card)
+        }
+        cardContainer.applyCardChrome(cornerRadius: Theme.Radius.card)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func configure(with source: TvboxSourceItem) {
+        let symbol: String
+        if source.kindLabel.contains("直播") || source.kindLabel.contains("M3U") {
+            symbol = "antenna.radiowaves.left.and.right"
+        } else if source.kindLabel.contains("网盘") || source.kindLabel.contains("WebDAV") {
+            symbol = "externaldrive.connected.to.line.below"
+        } else {
+            symbol = "tv.and.mediabox"
+        }
+        configure(symbol: symbol, title: "\(source.name) · \(source.kindLabel)", subtitle: source.url, status: source.active)
+    }
+
+    /// `status` nil hides the dot: true reads 在用, false 备用.
+    func configure(symbol: String, title: String, subtitle: String, status: Bool?) {
+        let cfg = UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)
+        iconView.image = UIImage(systemName: symbol, withConfiguration: cfg)
+        titleLabel.text = title
+        urlLabel.text = subtitle
+        statusDot.superview?.isHidden = status == nil
+        let active = status == true
+        statusDot.backgroundColor = active ? Theme.positive : Theme.textTertiary
+        statusLabel.text = active ? "在用" : "备用"
+        statusLabel.textColor = active ? Theme.positive : Theme.textTertiary
+    }
+}
+
+extension UIViewController {
+    /// 检查更新 over 红果's 追剧, here and in 片库 (#1578).
+    func checkHongguoUpdates(store: AppStore) {
+        ToastPresenter.show("正在检查追剧更新…", in: self)
+        Task { [weak self] in
+            let message = await store.checkHongguoUpdates()
+            if let self { ToastPresenter.show(message, in: self) }
+        }
+    }
+}
