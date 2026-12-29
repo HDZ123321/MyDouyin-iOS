@@ -1,0 +1,26 @@
+{
+  "name": "MyDouyin 自訂漫源倉庫",
+  "sources": [
+    {
+      "key": "wnacg",
+      "name": "紳士漫畫",
+      "fileName": "wnacg.js",
+      "version": "1.0.0",
+      "description": "紳士漫畫 (wnacg.com) 漫源：支援最新更新、熱度排行、全分類、搜尋排序、標籤跳轉、單本與合集多話閱讀。"
+    },
+    {
+      "key": "meiman_baozi",
+      "name": "美漫中文",
+      "fileName": "meiman.js",
+      "version": "1.0.0",
+      "description": "免费中文美漫源（DC / 漫威 / Image 等全汉化）：支持美漫最新、科幻超英、动作冒险、悬疑暗黑、完结全集、题材筛选与中英文搜索。"
+    },
+    {
+      "key": "mnim_inkfold",
+      "name": "Inkfold 漫画 (mnim.app)",
+      "fileName": "inkfold.js",
+      "version": "1.0.0",
+      "description": "Inkfold (mnim.app/manga) 聚合漫源：收录 76,000+ 部日漫/韩漫/国漫（整合 MangaKatana / MangaDex / MangaBat），支持热度/话数/字母排序、全彩与多题材筛选、WebView 24小时解锁及 MangaDex 免锁直读回退。"
+    }
+  ]
+}
